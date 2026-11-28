@@ -1,0 +1,20 @@
+AirWise prototype - how to open it outside Claude
+
+The app needs to be served by a web server (double-clicking index.html will not load the data).
+
+Option A - Put it online (free, gives a https link; "Use my location" works):
+  1. Go to https://app.netlify.com/drop
+  2. Drag this whole "airwise" folder onto the page.
+  3. Sign up / log in when asked so the site stays online. You get a link like https://something.netlify.app
+
+Option B - GitHub Pages (free, good for the group):
+  1. Create a new public repository on github.com.
+  2. Upload all files in this folder (index.html, d3.min.js, data.json, districts.json, places.json).
+  3. Settings > Pages > Source: "Deploy from a branch", branch "main", folder "/ (root)" > Save.
+  4. After a minute the site is at https://<your-username>.github.io/<repo-name>/
+
+Option C - On your own laptop only (for the demo, works offline):
+  1. Open a terminal in this folder.
+  2. Run:  python -m http.server 8000
+  3. Open http://localhost:8000 in Chrome.
+  "Use my location" also works here (localhost counts as secure).

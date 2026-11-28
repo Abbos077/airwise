@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AirWise Prototype</title>
+<script src="d3.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, trustworthy public-health app; reads like a shipped product, not a mock.
+   IDEA: an air-quality monitoring station console: the AQI colour scale is the only loud thing.
+   PICTURE: the live AQI ring and the forecast chart with category bands carry each screen.
+   COLOUR and TYPE: deep teal rail #0c3a40, white work surface, AQI scale colours as accents; Plus Jakarta Sans.
+   LAYOUT: left rail + top bar; cards on a 12-col grid; stacks to a top nav below 860px. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f1f5f4,#0a1416);--card:light-dark(#fff,#11201f);--ink:light-dark(#0f2328,#e5efee);--muted:light-dark(#5a6e73,#92a7aa);
+--line:light-dark(#dde7e6,#213436);--soft:light-dark(#f6faf9,#0e1b1c);--pri:light-dark(#0f766e,#33b5a7);--pri2:light-dark(#0b5f58,#5fcabd);
+--side:light-dark(#0c3a40,#071f22);--go:#1f9d55;--warn:#d98200;--bad:#d64545}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.55 "Plus Jakarta Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.15;margin:0;text-wrap:balance}
+a{color:var(--pri)}
+button,input,select,textarea{font:inherit;color:inherit}
+.muted{color:var(--muted)}.small{font-size:13px}
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+.side{background:var(--side);color:#dcefec;padding:20px 14px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;color:#fff;padding:0 8px}
+.brand svg{width:30px;height:30px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:10px;color:#cfe5e1;text-decoration:none;font-weight:500;min-height:42px}
+.nav a svg{width:19px;height:19px;flex:none;opacity:.85}
+.nav a:hover{background:#ffffff14}.nav a.on{background:#ffffff22;color:#fff;font-weight:700}
+.nav .sep{font-size:12px;color:#8fb7b1;padding:12px 12px 4px}
+.side-foot{margin-top:auto;font-size:12.5px;color:#9cc2bc;padding:0 8px}
+.main{display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:14px;padding:14px clamp(16px,3vw,32px);border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+.top h1{font-size:22px;font-weight:800;margin-right:auto}
+.top-r{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.content{padding:clamp(16px,3vw,32px);display:grid;gap:20px;max-width:1240px;width:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card h3{font-size:17px;font-weight:700;margin-bottom:12px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.g4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:0 16px;border-radius:10px;border:1px solid transparent;background:var(--pri);color:#fff;font-weight:600;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--pri2)}.btn:disabled{opacity:.6;cursor:wait}
+.btn.ghost{background:transparent;border-color:var(--line);color:var(--ink)}.btn.ghost:hover{background:var(--soft)}
+.btn.sm{min-height:34px;padding:0 12px;font-size:13.5px}
+.btn.danger{background:transparent;color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--pri) 60%,transparent);outline-offset:2px}
+label.f{display:grid;gap:6px;font-weight:600;font-size:14px}
+input[type=text],input[type=email],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;min-height:44px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--soft);font-size:16px}
+textarea{min-height:90px;resize:vertical}
+.checks{display:flex;flex-wrap:wrap;gap:8px}
+.checks label{display:flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-weight:500;min-height:42px}
+.checks input{width:18px;height:18px;accent-color:var(--pri)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:13px;font-weight:700;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.st-go{background:color-mix(in srgb,var(--go) 16%,transparent);color:light-dark(#137a40,#5fd18f)}
+.st-caution{background:color-mix(in srgb,var(--warn) 18%,transparent);color:light-dark(#9a5c00,#f2b14d)}
+.st-avoid{background:color-mix(in srgb,var(--bad) 16%,transparent);color:light-dark(#b02f2f,#f08585)}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th{text-align:left;font-size:13px;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.hero{display:grid;grid-template-columns:auto minmax(0,1fr);gap:28px;align-items:center;background:color-mix(in srgb,var(--k) 13%,var(--card));border:1px solid color-mix(in srgb,var(--k) 35%,var(--line));border-radius:20px;padding:24px 28px}
+.ring{position:relative;width:200px;height:200px}
+.ring svg{width:100%;height:100%}.ring .trk{fill:none;stroke:color-mix(in srgb,var(--ink) 10%,transparent);stroke-width:16}
+.ring .arc{fill:none;stroke-width:16;stroke-linecap:round;transition:stroke-dasharray .9s ease}
+.ring-n{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ring-n b{font-size:56px;font-weight:800;line-height:1}.ring-n span{font-size:13px;color:var(--muted);font-weight:600}
+.hero h2{font-size:clamp(28px,4vw,40px);font-weight:800;margin:4px 0 8px}
+.scale{display:flex;gap:3px;margin-top:14px;max-width:460px}
+.scale div{flex:1;height:8px;border-radius:4px}
+.scale-l{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);max-width:460px;margin-top:4px}
+.tile{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.tile .l{font-size:13px;color:var(--muted);font-weight:600}.tile .v{font-size:22px;font-weight:800;white-space:nowrap}.tile .v small{font-size:12.5px;font-weight:600;color:var(--muted);margin-left:3px}
+.bar{height:6px;background:color-mix(in srgb,var(--ink) 8%,transparent);border-radius:3px;margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;border-radius:3px}
+.routine{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:14px}
+.rt{background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;gap:8px;align-content:start}
+.rt p{margin:0;font-size:14.5px}
+.mapbox{position:relative;height:540px;border-radius:12px;overflow:hidden;background:light-dark(#e6f0f3,#0c1b1f);touch-action:none;border:1px solid var(--line)}
+.mapbox svg{width:100%;height:100%;display:block;cursor:grab}
+.mapbox path.dist{cursor:pointer;transition:fill-opacity .15s}.mapbox path.dist:hover{fill-opacity:.95}
+.mapbox path.dist:focus-visible{outline:none;stroke:var(--ink);stroke-width:2.5}
+.psearch{position:relative;width:min(320px,100%)}
+.psearch input{padding-left:38px}
+.psearch svg.mag{position:absolute;left:12px;top:13px;width:18px;height:18px;color:var(--muted);pointer-events:none}
+.sugg{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px #0003;z-index:20;max-height:340px;overflow:auto;padding:4px;margin:0;list-style:none}
+.sugg li button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:8px;cursor:pointer;min-height:44px}
+.sugg li button:hover,.sugg li button.on{background:var(--soft)}
+.sugg .sub{display:block;font-size:12.5px;color:var(--muted)}
+.mapzoom{position:absolute;right:10px;top:10px;display:grid;gap:6px}
+.mapzoom button{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:20px;font-weight:700;cursor:pointer}
+@media(max-width:600px){.mapbox{height:420px}}
+.map-wrap{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}
+.map svg{width:100%;height:auto;display:block}
+.map .city{cursor:pointer}
+.map .city:focus-visible{outline:none}
+.map .city:focus-visible circle.zone{stroke:var(--ink);stroke-width:3}
+.legend{display:flex;flex-wrap:wrap;gap:10px 16px;font-size:13.5px}
+.q{border:0;padding:0;margin:0;display:grid;gap:8px}
+.q legend{font-weight:600;font-size:15px;margin-bottom:4px}
+@media(max-width:860px){.map-wrap{grid-template-columns:minmax(0,1fr)}}
+.strip{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+.hr{flex:none;width:58px;border-radius:10px;padding:8px 4px;text-align:center;background:var(--k);color:var(--t);scroll-snap-align:start}
+.hr span{display:block;font-size:12px;font-weight:600;opacity:.9}.hr b{font-size:18px}
+.fig{position:relative;min-height:320px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig.short{min-height:260px}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px;box-shadow:0 6px 20px #0002;white-space:nowrap;z-index:2}
+.axis{font-size:11.5px;fill:var(--muted)}
+.rec{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;padding:16px 0;border-bottom:1px solid var(--line)}
+.rec:last-child{border-bottom:0}
+.rec h4{margin:0;font-size:16px}
+.loc{display:grid;gap:10px}
+.loc .big{font-size:34px;font-weight:800;line-height:1}
+.kpi .v{font-size:30px;font-weight:800;line-height:1.1}
+.hbar{display:grid;grid-template-columns:120px minmax(0,1fr) 44px;gap:10px;align-items:center;padding:5px 0;font-size:14px}
+.hbar .b{height:14px;border-radius:7px}
+.dist{display:flex;height:22px;border-radius:8px;overflow:hidden}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{min-height:38px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600}
+.tabs button.on{background:var(--pri);color:#fff;border-color:var(--pri)}
+.banner{padding:12px 16px;border-radius:12px;background:color-mix(in srgb,var(--warn) 14%,var(--card));border:1px solid color-mix(in srgb,var(--warn) 40%,var(--line));font-weight:500}
+.banner.info{background:color-mix(in srgb,var(--pri) 10%,var(--card));border-color:color-mix(in srgb,var(--pri) 35%,var(--line))}
+.bell{position:relative}.bell b{position:absolute;top:-4px;right:-4px;background:var(--bad);color:#fff;border-radius:99px;font-size:11px;padding:1px 6px}
+.notif{padding:12px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start}
+.notif.unread{font-weight:600}
+.empty{padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:12px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);opacity:0;background:var(--ink);color:var(--card);padding:12px 18px;border-radius:12px;font-weight:600;transition:.25s;z-index:30;max-width:90vw}
+#toast.on{transform:translate(-50%,0);opacity:1}
+#modal{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:20;padding:16px}
+#modal[hidden]{display:none}
+.mbox{background:var(--card);border-radius:16px;padding:24px;width:min(480px,100%);display:grid;gap:14px}
+/* auth */
+.auth{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:100vh}
+.auth-art{background:linear-gradient(180deg,#0c3a40 0%,#14606a 55%,#e9b56b 100%);color:#fff;padding:clamp(24px,5vw,56px);display:flex;flex-direction:column;gap:18px;position:relative;overflow:hidden}
+.auth-art h1{font-size:clamp(32px,4.4vw,50px);font-weight:800;max-width:14ch}
+.auth-art p{max-width:46ch;color:#d9eeea;font-size:17px}
+.auth-art svg.city{position:absolute;left:0;right:0;bottom:0;width:100%;height:46%}
+.auth-form{display:grid;place-items:center;padding:24px;background:var(--card)}
+.auth-form form{width:min(400px,100%);display:grid;gap:14px}
+.demo{display:grid;gap:8px;padding:14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:14px}
+.err{color:var(--bad);font-weight:600;font-size:14px;min-height:1em}
+.erd{min-width:1000px}
+.erd text{font-size:12px;fill:var(--ink)}.erd .hd{font-weight:700;fill:#fff;font-size:13px}
+@media(max-width:1000px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.side{position:static;height:auto;padding:12px;gap:10px}
+.nav{flex-direction:row;overflow-x:auto;gap:4px}.nav a{white-space:nowrap;flex:none}.nav .sep{display:none}.side-foot{display:none}
+.g2{grid-template-columns:minmax(0,1fr)}.auth{grid-template-columns:minmax(0,1fr)}.auth-art{min-height:340px}}
+@media(max-width:600px){.hero{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;padding:20px}.scale,.scale-l{margin-inline:auto}
+table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted);font-weight:600}.stack td:empty{display:none}
+.hbar{grid-template-columns:92px minmax(0,1fr) 40px}.top h1{font-size:19px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal" hidden></div>
+<div id="toast" role="status"></div>
+<script>
+{
+/* ============ helpers ============ */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const HOUR=3600e3;
+let NOW=(()=>{const d=new Date();d.setMinutes(0,0,0);return +d})(),HIST=24*30,FUT=72,FETCHED=0;
+const avg=a=>a.reduce((x,y)=>x+y,0)/(a.length||1);
+const dot=(w,x)=>w.reduce((s,v,i)=>s+v*x[i],0);
+const fmtH=t=>{const h=new Date(t).getHours();return(h%12||12)+(h<12?' am':' pm')};
+const fmtD=t=>new Date(t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+const fmtFull=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const dayKey=t=>{const d=new Date(t);return d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate()};
+const dayLabel=t=>dayKey(t)===dayKey(NOW)?'Today':dayKey(t)===dayKey(NOW+24*HOUR)?'Tomorrow':fmtD(t);
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+/* ============ AQI (US EPA PM2.5 breakpoints, 2024) ============ */
+const BP=[[0,9,0,50],[9.1,35.4,51,100],[35.5,55.4,101,150],[55.5,125.4,151,200],[125.5,225.4,201,300],[225.5,325.4,301,500]];
+function aqi(pm){pm=Math.max(0,Math.round(pm*10)/10);for(const[cl,ch,il,ih]of BP){if(pm<=ch)return Math.round((ih-il)/(ch-cl)*(pm-cl)+il)}return 500}
+const CATS=[
+{max:50,name:'Good',c:'#3bb54a',t:'#0d2a12',msg:'Air quality is satisfactory. A great time to be outdoors.'},
+{max:100,name:'Moderate',c:'#f2c80f',t:'#3a2f00',msg:'Acceptable for most people. Unusually sensitive people should limit long, intense outdoor exertion.'},
+{max:150,name:'Unhealthy for sensitive groups',c:'#ff8a1f',t:'#3a1c00',msg:'People with asthma, heart or lung conditions, children and older adults should reduce prolonged outdoor exertion.'},
+{max:200,name:'Unhealthy',c:'#e53935',t:'#fff',msg:'Everyone may begin to feel effects. Move strenuous activities indoors.'},
+{max:300,name:'Very unhealthy',c:'#8f3f97',t:'#fff',msg:'Health alert. Avoid outdoor exertion; keep windows closed.'},
+{max:500,name:'Hazardous',c:'#7e0023',t:'#fff',msg:'Emergency conditions. Stay indoors.'}];
+const cat=a=>CATS.find(c=>a<=c.max)||CATS[5];
+
+/* ============ reference data ============ */
+const CITIES=[
+{id:'kl',name:'Kuala Lumpur',state:'W.P. Kuala Lumpur',lat:3.139,lng:101.687,base:30,fl:.5,wet:0},
+{id:'pj',name:'Petaling Jaya',state:'Selangor',lat:3.107,lng:101.607,base:28,fl:.35,wet:0},
+{id:'sa',name:'Shah Alam',state:'Selangor',lat:3.073,lng:101.519,base:33,fl:.5,wet:0},
+{id:'kg',name:'Klang',state:'Selangor',lat:3.044,lng:101.445,base:39,fl:.55,wet:0},
+{id:'pt',name:'Putrajaya',state:'W.P. Putrajaya',lat:2.926,lng:101.696,base:22,fl:.2,wet:0},
+{id:'sb',name:'Seremban',state:'Negeri Sembilan',lat:2.725,lng:101.938,base:24,fl:.3,wet:0},
+{id:'ip',name:'Ipoh',state:'Perak',lat:4.597,lng:101.090,base:26,fl:.3,wet:0},
+{id:'pg',name:'George Town',state:'Pulau Pinang',lat:5.414,lng:100.329,base:18,fl:.45,wet:0},
+{id:'jb',name:'Johor Bahru',state:'Johor',lat:1.492,lng:103.741,base:27,fl:.45,wet:.4},
+{id:'kb',name:'Kota Bharu',state:'Kelantan',lat:6.125,lng:102.238,base:20,fl:.9,wet:1},
+{id:'kt',name:'Kuala Terengganu',state:'Terengganu',lat:5.329,lng:103.137,base:18,fl:.8,wet:1},
+{id:'kn',name:'Kuantan',state:'Pahang',lat:3.808,lng:103.326,base:22,fl:.8,wet:.9},
+{id:'kc',name:'Kuching',state:'Sarawak',lat:1.553,lng:110.359,base:15,fl:.55,wet:.6}];
+const city=id=>CITIES.find(c=>c.id===id)||CITIES[0];
+const ACTS=[
+{id:'run',name:'Running / jogging',int:'High',out:true},
+{id:'cycle',name:'Cycling',int:'High',out:true},
+{id:'sport',name:'Outdoor sports (football, badminton)',int:'High',out:true},
+{id:'hike',name:'Hiking',int:'Moderate',out:true},
+{id:'kids',name:"Children's outdoor play",int:'Moderate',out:true,kids:true},
+{id:'walk',name:'Walking',int:'Low',out:true},
+{id:'picnic',name:'Picnic / park visit',int:'Low',out:true},
+{id:'vent',name:'Open windows to ventilate',int:'Low',out:false,vent:true},
+{id:'gym',name:'Indoor gym workout',int:'High',out:false,indoor:true}];
+const act=id=>ACTS.find(a=>a.id===id);
+const CONDS=[['asthma','Asthma'],['heart','Heart disease'],['lung','COPD / other lung condition'],['pregnant','Pregnancy'],['allergy','Allergic rhinitis']];
+
+/* ============ real data: Open-Meteo (CAMS air quality, weather forecast, GloFAS v4 river discharge) ============ */
+const DATA={};let SRC=null,DIST=[];
+async function loadData(){
+  const [r,rd]=await Promise.all([fetch('data.json',{cache:'no-store'}),fetch('districts.json',{cache:'no-store'})]);
+  if(!r.ok)throw new Error('data.json could not be loaded ('+r.status+')');
+  SRC=await r.json();FETCHED=SRC.fetchedAt*1000;
+  if(rd.ok){DIST=(await rd.json()).districts;DIST.forEach(d=>{d.cities=[];for(const k of ['pm','hum','wind','rain'])for(let i=0;i<d[k].length;i++)if(d[k][i]==null)d[k][i]=i?d[k][i-1]:0})}
+  for(const c of CITIES){const d=SRC.cities[c.id],s={...d,time:d.time.map(t=>t*1000)};
+    for(const k of ['pm','pm10','o3','no2','co','so2','temp','hum','wind','rain'])for(let i=0;i<s[k].length;i++)if(s[k][i]==null)s[k][i]=i?s[k][i-1]:0;
+    DATA[c.id]=s}
+  const k=DATA.kl;HIST=k.time.filter(t=>t<=FETCHED).length;NOW=k.time[HIST-1];FUT=Math.min(72,k.time.length-HIST);
+  if(DIST.length&&window.d3)for(const c of CITIES){const d=DIST.find(x=>d3.geoContains({type:'MultiPolygon',coordinates:x.poly},[c.lng,c.lat]))||DIST.reduce((m,x)=>Math.hypot(x.lat-c.lat,x.lng-c.lng)<Math.hypot(m.lat-c.lat,m.lng-c.lng)?x:m,DIST[0]);d.cities.push(c.id)}
+}
+function pollutants(cid,j=HIST-1){const s=DATA[cid];return{pm25:s.pm[j],pm10:s.pm10[j],o3:s.o3[j],no2:s.no2[j],co:s.co[j],so2:s.so2[j]}}
+/* guideline levels: WHO 2021 air quality guidelines (24-hour; ozone 8-hour), all in µg/m³ */
+const POLS=[['pm25','PM2.5','µg/m³',15,1],['pm10','PM10','µg/m³',45,0],['o3','Ozone (O₃)','µg/m³',100,0],['no2','NO₂','µg/m³',25,0],['co','CO','µg/m³',4000,0],['so2','SO₂','µg/m³',40,1]];
+
+/* ============ AI model: ridge-regularised autoregressive linear regression ============ */
+const FEATS=['Intercept','PM2.5 previous hour','PM2.5 two hours ago','PM2.5 same hour yesterday','Hour of day (sin)','Hour of day (cos)','Wind speed (m/s)','Rain (yes/no)','Relative humidity'];
+function feat(s,pm,j){const h=new Date(s.time[j]).getHours();return[1,pm[j-1],pm[j-2],pm[j-24],Math.sin(2*Math.PI*h/24),Math.cos(2*Math.PI*h/24),s.wind[j],s.rain[j]>0?1:0,s.hum[j]/100]}
+function solve(A,b){const n=b.length;A=A.map((r,i)=>[...r,b[i]]);
+  for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];
+    for(let r=0;r<n;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<=n;k++)A[r][k]-=f*A[c][k]}}
+  return A.map((r,i)=>r[n]/r[i])}
+function trainModel(days){
+  const start=Math.max(26,HIST-days*24),split=Math.round(start+(HIST-start)*.8),n=FEATS.length;
+  const A=Array.from({length:n},()=>Array(n).fill(0)),b=Array(n).fill(0);
+  for(const c of CITIES){const s=DATA[c.id];for(let j=start;j<split;j++){const x=feat(s,s.pm,j),y=s.pm[j];for(let a=0;a<n;a++){b[a]+=x[a]*y;for(let k=0;k<n;k++)A[a][k]+=x[a]*x[k]}}}
+  for(let a=1;a<n;a++)A[a][a]+=.5;
+  const w=solve(A,b);
+  let ae=0,se=0,aeA=0,ys=[];
+  for(const c of CITIES){const s=DATA[c.id];for(let j=split;j<HIST;j++){const p=dot(w,feat(s,s.pm,j)),y=s.pm[j];ae+=Math.abs(p-y);se+=(p-y)**2;aeA+=Math.abs(aqi(p)-aqi(y));ys.push(y)}}
+  const m=avg(ys),sst=ys.reduce((t,y)=>t+(y-m)**2,0),cnt=ys.length;
+  return{w,days,mae:ae/cnt,rmse:Math.sqrt(se/cnt),maeAqi:aeA/cnt,r2:1-se/sst,nTrain:(split-start)*CITIES.length,nTest:cnt};
+}
+let MODEL=null,FC={};
+function forecast(cid){
+  if(FC[cid])return FC[cid];
+  const s=DATA[cid],pm=s.pm.slice(0,HIST),out=[];
+  for(let j=HIST;j<HIST+FUT;j++){const y=Math.max(2,dot(MODEL.w,feat(s,pm,j)));pm.push(y);
+    const k=j-HIST+1,unc=MODEL.rmse*(1+k/18);
+    out.push({time:s.time[j],pm:y,aqi:aqi(y),lo:aqi(Math.max(0,y-unc)),hi:aqi(y+unc),temp:s.temp[j],hum:s.hum[j],wind:s.wind[j],rain:s.rain[j]})}
+  return FC[cid]=out;
+}
+const nowAqi=cid=>aqi(DATA[cid].pm[HIST-1]);
+
+/* ============ shared 4-level danger scale (map, check-ins, flood) ============ */
+const ZONES=[{name:'Good',c:'#3bb54a',t:'#0d2a12'},{name:'Moderate',c:'#f2c80f',t:'#3a2f00'},{name:'Dangerous',c:'#ff8a1f',t:'#3a1c00'},{name:'Highly dangerous',c:'#e53935',t:'#fff'}];
+const FLOOD=['Low','Moderate','High','Severe'];
+const aqiZone=a=>a<=50?0:a<=100?1:a<=150?2:3;
+const zPill=(lv,label)=>`<span class="pill" style="background:color-mix(in srgb,${ZONES[lv].c} 22%,transparent)"><span class="dot" style="background:${ZONES[lv].c}"></span>${esc(label??ZONES[lv].name)}</span>`;
+
+/* ============ flood risk model: river discharge vs its own history (GloFAS) + rain forecast + community reports ============ */
+const rainSum=(s,a,b)=>{let t=0;for(let j=Math.max(0,a);j<Math.min(b,s.rain.length);j++)t+=s.rain[j];return t};
+const ymd=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Asia/Kuala_Lumpur'});
+function riverPct(rv,q){const P=[[0,0],[rv.p50,50],[rv.p75,75],[rv.p90,90],[rv.p95,95],[rv.p99,99],[rv.max,100]];if(q>=rv.max)return 100;for(let i=1;i<P.length;i++)if(q<=P[i][0]){const[a,pa]=P[i-1],[b,pb]=P[i];return pa+(pb-pa)*(q-a)/((b-a)||1)}return 100}
+function riverPoints(pct){return pct<=50?0:pct<=75?10*(pct-50)/25:pct<=90?10+15*(pct-75)/15:pct<=95?25+15*(pct-90)/5:pct<=99?40+15*(pct-95)/4:55+5*Math.min(1,pct-99)}
+function floodScore(cid,day=0,noBoost){
+  const s=DATA[cid],rv=s.river,date=ymd(NOW+day*24*HOUR),i=rv.dates.indexOf(date),q=i>=0?rv.q[i]:rv.q[rv.q.length-1];
+  const st=HIST+day*24,next=rainSum(s,st,st+24),past=rainSum(s,st-72,st);
+  const pct=riverPct(rv,q),pRiver=riverPoints(pct),pNext=Math.min(25,25*next/60);
+  const boost=(day===0&&!noBoost)?reportBoost(cid):0;
+  const score=Math.min(100,Math.round(pRiver+pNext+boost));
+  const t=S.floodT,level=score<t[0]?0:score<t[1]?1:score<t[2]?2:3;
+  return{score,q,pct,past,next,boost,pRiver,pNext,level,date};
+}
+
+/* ============ daily check-ins (community reports) ============ */
+const QS=[['air','How does the air look?',['Clear','Slightly hazy','Very hazy or smoky']],['smoke','Can you smell smoke or burning?',['No','Yes']],['rain','Is it raining now?',['No rain','Light rain','Heavy rain']],['flood','Any flooding near you?',['None','Puddles or full drains','Roads flooded','Homes flooded']],['breath','Any breathing discomfort outside?',['No','A little','Yes']]];
+function ciLevel(x){const p=[0,1,3][x.air]+(+x.smoke)+[0,0,1][x.rain]+[0,1,3,4][x.flood]+[0,1,2][x.breath];return x.flood>=3||p>=6?3:p>=3?2:p>=1?1:0}
+const SAMPLE_NAMES=['Farah','Wei Jie','Kumar','Nurul','Hafiz','Mei Ling','Arjun','Aisyah','Jason','Siti','Rajesh','Liyana'];
+let SAMPLES=null;
+function sampleReports(){
+  if(SAMPLES)return SAMPLES;SAMPLES=[];
+  CITIES.forEach((c,ci)=>{const r=mulberry(Math.floor(NOW/(24*HOUR))*13+ci*7),a=nowAqi(c.id),fs=floodScore(c.id,0,true).score,rn=DATA[c.id].rain[HIST-1],n=3+Math.floor(r()*4);
+    for(let i=0;i<n;i++){const x={
+      air:a>150?2:a>100?(r()<.6?1:2):a>60?(r()<.5?1:0):0,
+      smoke:a>120&&r()<.4?1:0,
+      rain:rn>5?2:rn>0?1:(r()<.1?1:0),
+      flood:fs>=75?(r()<.5?3:2):fs>=50?(r()<.5?2:1):(fs>=30&&r()<.4?1:0),
+      breath:a>150?(r()<.6?2:1):(a>100&&r()<.5?1:0)};
+      SAMPLES.push({id:`s-${c.id}-${i}`,sample:true,uid:null,name:SAMPLE_NAMES[(ci+i*5)%SAMPLE_NAMES.length],loc:c.id,area:'',...x,dx:r()*2-1,dy:r()*2-1,time:NOW-Math.floor(r()*8)*HOUR-Math.floor(r()*50)*60e3})}});
+  return SAMPLES;
+}
+function reports(cid,withHidden){
+  const all=[...sampleReports(),...(S.checkins||[]).filter(x=>dayKey(x.time)===dayKey(Date.now()))].map(x=>({...x,level:ciLevel(x),hidden:(S.hidden||[]).includes(String(x.id))}));
+  return all.filter(x=>(!cid||x.loc===cid)&&(withHidden||!x.hidden)).sort((a,b)=>b.time-a.time);
+}
+function reportBoost(cid){let b=0;for(const x of reports(cid))b+=x.flood===3?20:x.flood===2?10:0;return Math.min(30,b)}
+function zoneOf(cid){
+  const a=nowAqi(cid),f=floodScore(cid,0),rs=reports(cid),rl=rs.length?Math.round(avg(rs.map(x=>x.level))):null;
+  const air=aqiZone(a),flood=f.level,combined=Math.max(air,flood,rl??0);
+  return{a,f,rs,air,flood,comm:rl,combined};
+}
+
+/* ============ persisted application state ============ */
+const KEY='airwise-proto-v3';
+const DEF=()=>({
+  users:[
+    {id:1,name:'Aina Rahman',email:'aina@demo.my',pw:'demo123',role:'user',status:'active',created:NOW-40*24*HOUR},
+    {id:2,name:'System Administrator',email:'admin@demo.my',pw:'admin123',role:'admin',status:'active',created:NOW-90*24*HOUR},
+    {id:3,name:'Daniel Lim',email:'daniel@demo.my',pw:'demo123',role:'user',status:'active',created:NOW-12*24*HOUR},
+    {id:4,name:'Siti Nur Hidayah',email:'siti@demo.my',pw:'demo123',role:'user',status:'inactive',created:NOW-25*24*HOUR}],
+  profiles:{1:{age:'adult',cond:['asthma'],kids:true,acts:['run','walk','kids'],home:'kl',notify:'inapp'},
+            3:{age:'senior',cond:[],kids:false,acts:['walk','picnic'],home:'pg',notify:'email'},
+            4:{age:'adult',cond:[],kids:false,acts:['cycle'],home:'jb',notify:'inapp'}},
+  saved:{1:['kl','pj','kg','pg'],3:['pg','ip'],4:['jb']},
+  alerts:[{id:1,uid:1,type:'air',loc:'kl',thr:100,mode:'forecast',active:true},{id:2,uid:1,type:'air',loc:'kg',thr:150,mode:'current',active:true},{id:3,uid:1,type:'flood',loc:'kn',thr:2,mode:'forecast',active:true},{id:4,uid:3,type:'air',loc:'pg',thr:100,mode:'forecast',active:true},{id:5,uid:3,type:'flood',loc:'pg',thr:2,mode:'forecast',active:true}],
+  notifs:[],recs:[],checkins:[],hidden:[],floodT:[25,50,75],
+  feedback:[
+    {id:1,uid:3,act:'walk',loc:'pg',rating:1,comment:'Morning window was spot on.',time:NOW-30*HOUR},
+    {id:2,uid:1,act:'run',loc:'kl',rating:0,comment:'Felt hazier than the app said around 7 pm.',time:NOW-52*HOUR},
+    {id:3,uid:1,act:'kids',loc:'pj',rating:1,comment:'',time:NOW-75*HOUR},
+    {id:4,uid:4,act:'cycle',loc:'jb',rating:1,comment:'Helpful.',time:NOW-100*HOUR}],
+  rules:[
+    {id:1,group:'General',int:'High',go:100,caution:150,advice:'Shorten your session and take breaks; stop if you feel chest tightness.'},
+    {id:2,group:'General',int:'Moderate',go:100,caution:200,advice:'Take it easier than usual and stay hydrated.'},
+    {id:3,group:'General',int:'Low',go:150,caution:200,advice:'Fine for short periods; avoid busy roads.'},
+    {id:4,group:'Sensitive',int:'High',go:50,caution:100,advice:'Reduce intensity and duration; keep medication with you.'},
+    {id:5,group:'Sensitive',int:'Moderate',go:75,caution:150,advice:'Limit time outdoors and watch for symptoms.'},
+    {id:6,group:'Sensitive',int:'Low',go:100,caution:150,advice:'Keep it short and choose green, low-traffic areas.'}],
+  actInt:{},
+  sources:[
+    {id:1,name:'Air quality: CAMS via Open-Meteo',type:'Air quality',endpoint:'https://air-quality-api.open-meteo.com/v1/air-quality',interval:60,active:true,last:NOW,records:0},
+    {id:2,name:'Weather and rain: Open-Meteo forecast',type:'Weather',endpoint:'https://api.open-meteo.com/v1/forecast',interval:60,active:true,last:NOW,records:0},
+    {id:3,name:'River discharge: GloFAS via Open-Meteo',type:'Flood',endpoint:'https://flood-api.open-meteo.com/v1/flood',interval:1440,active:true,last:NOW,records:0},
+    {id:4,name:'Community low-cost sensors',type:'Air quality',endpoint:'https://sensors.example.org/stream',interval:15,active:false,last:NOW-6*24*HOUR,records:0}],
+  models:[],log:[],views:{},nextId:100,session:null,selLoc:null});
+let S;
+try{S=Object.assign(DEF(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=DEF()}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const nid=()=>++S.nextId;
+const log=what=>{const u=me();S.log.unshift({time:Date.now(),who:u?u.name:'Guest',what});S.log=S.log.slice(0,200)};
+const me=()=>typeof S.session==='number'?S.users.find(u=>u.id===S.session):null;
+const role=()=>me()?.role||(S.session==='guest'?'guest':null);
+const prof=u=>u?S.profiles[u.id]:null;
+const groupOf=p=>!p?'General':(p.age!=='adult'||(p.cond||[]).length)?'Sensitive':'General';
+const intOf=a=>S.actInt[a.id]||a.int;
+function curLoc(){const u=me(),p=prof(u);if(S.selLoc&&CITIES.some(c=>c.id===S.selLoc))return S.selLoc;return p?.home||'kl'}
+
+/* model bootstrap (runs once the data has loaded) */
+function bootModel(){
+  let active=S.models.find(m=>m.active);
+  const days=active?active.days:30,m=trainModel(days);
+  MODEL=m;
+  const entry={version:active?active.version:1,days,trainedAt:active?active.trainedAt:Date.now(),by:active?active.by:'System',active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest};
+  if(active)Object.assign(active,entry);else S.models.push(entry);
+  [[1,'kl'],[3,'pg'],[4,'jb']].forEach(([uid,cid])=>{const pr=S.profiles[uid];if(pr&&pr.district===undefined)pr.district=districtOfCity(cid)?.id||''});
+  const pts=CITIES.length*DATA.kl.time.length;S.sources.forEach(x=>{if(x.id<=3){x.last=FETCHED;x.records=x.id===3?CITIES.length*(DATA.kl.river.n+DATA.kl.river.q.length):pts}});
+  save();
+}
+
+/* ============ recommendation engine ============ */
+function bestWindow(fc,max){
+  let best=null,cur=null;
+  for(const f of fc.slice(0,24)){const h=new Date(f.time).getHours();
+    if(h<6||h>21||f.aqi>max){cur=null;continue}
+    if(cur&&f.time-cur.end===HOUR){cur.end=f.time;cur.list.push(f.aqi)}else cur={start:f.time,end:f.time,list:[f.aqi]};
+    if(!best||cur.list.length>best.list.length||(cur.list.length===best.list.length&&avg(cur.list)<avg(best.list)))best={start:cur.start,end:cur.end,list:[...cur.list]}}
+  return best;
+}
+const winText=w=>`${dayLabel(w.start)} ${fmtH(w.start)} – ${fmtH(w.end+HOUR)} (avg AQI ${Math.round(avg(w.list))})`;
+function recommend(cid,p){
+  const fc=forecast(cid),a=nowAqi(cid),grp=groupOf(p),out=[];
+  for(const x of ACTS){
+    if(x.indoor){out.push({act:x,status:'go',group:grp,window:'Any time',advice:'A good alternative whenever outdoor air is poor.',extra:''});continue}
+    const g=x.kids?'Sensitive':grp,rule=S.rules.find(r=>r.group===g&&r.int===intOf(x));
+    if(x.vent){const ok=a<=100,w=bestWindow(fc,100);
+      out.push({act:x,status:ok?'go':'avoid',group:g,rule,window:w?winText(w):'No suitable hours in the next 24 h',advice:ok?'Open windows now to refresh indoor air.':'Keep windows closed; run an air purifier if you have one.',extra:''});continue}
+    const status=a<=rule.go?'go':a<=rule.caution?'caution':'avoid',w=bestWindow(fc,rule.go);
+    let window=w?winText(w):'';
+    if(!w){const day=fc.slice(0,24).filter(f=>{const h=new Date(f.time).getHours();return h>=6&&h<=21});const mn=day.reduce((m,f)=>f.aqi<m.aqi?f:m,day[0]);window=`No ideal hours. Lowest: ${dayLabel(mn.time)} ${fmtH(mn.time)} (AQI ${mn.aqi})`}
+    let advice=status==='go'?'Conditions suit this activity right now.':status==='caution'?rule.advice:(w?'Not advised right now. Plan for the best window.':'Not advised today. Try an indoor alternative.');
+    let extra=[];
+    if(a>150)extra.push('Wear a well-fitted N95 mask if you must be outdoors.');
+    else if(a>100&&g==='Sensitive')extra.push('Consider a mask near busy roads.');
+    if(p&&(p.cond||[]).includes('asthma')&&a>100)extra.push('Carry your reliever inhaler.');
+    out.push({act:x,status,group:g,rule,window,advice,extra:extra.join(' ')});
+  }
+  return out;
+}
+/* daily routine: four plain questions answered from the AQI rules + flood risk */
+function routine(cid,p){
+  const recs=recommend(cid,p),by=id=>recs.find(r=>r.act.id===id),a=nowAqi(cid),k=cat(a),f=floodScore(cid,0),fl=f.level,grp=groupOf(p),out=[];
+  const w=by('walk');let t=fl>=3?'avoid':(fl===2&&w.status==='go')?'caution':w.status;
+  out.push({id:'outside',q:'Can I go outside?',tone:t,ans:{go:'Yes',caution:'Yes, but keep it short',avoid:'Better to stay indoors'}[t],
+    why:fl>=3?`Severe flood risk here today. Travel only if you must.`:fl===2?`AQI ${a} (${k.name}). High flood risk: avoid low-lying roads and riverbanks.`:`AQI ${a} (${k.name}). ${w.advice}`,when:w.window});
+  const m=a>150?{tone:'avoid',ans:'Yes, wear an N95',why:`AQI ${a} is unhealthy for everyone.`}:(a>100&&grp==='Sensitive')?{tone:'caution',ans:'Yes, wear a mask',why:`AQI ${a} is unhealthy for your sensitive group.`}:a>100?{tone:'caution',ans:'Recommended near busy roads',why:`AQI ${a} is unhealthy for sensitive groups.`}:(a>50&&grp==='Sensitive')?{tone:'caution',ans:'Optional, if you feel discomfort',why:`AQI ${a} is moderate; your group is more sensitive.`}:{tone:'go',ans:'Not needed',why:`AQI ${a}: air quality is ${k.name.toLowerCase()}.`};
+  out.push({id:'mask',q:'Should I wear a mask?',...m,when:''});
+  const kd=by('kids');t=fl>=2?'avoid':kd.status;
+  out.push({id:'kids',q:'Is it okay to walk with kids?',tone:t,ans:{go:'Yes, good time for it',caution:'A short walk only',avoid:'Not right now'}[t],
+    why:fl>=2?`${FLOOD[fl]} flood risk: keep children away from drains, rivers and floodwater.`:`Children use stricter limits (go up to AQI ${kd.rule.go}). Now AQI ${a}.`,when:fl>=2?'':kd.window});
+  const rn=by('run');t=fl>=3?'avoid':(fl===2&&rn.status==='go')?'caution':rn.status;
+  out.push({id:'exercise',q:'Can I do outdoor activities or exercise?',tone:t,ans:{go:'Yes',caution:'Light activity only',avoid:'Exercise indoors instead'}[t],
+    why:fl>=2?`${FLOOD[fl]} flood risk today. ${rn.advice}`:rn.advice,when:rn.window});
+  return{items:out,flood:f,a};
+}
+const TONE={go:'st-go',caution:'st-caution',avoid:'st-avoid'};
+const ST={go:'Go',caution:'Caution',avoid:'Avoid'},STO={go:0,caution:1,avoid:2};
+const stPill=s=>`<span class="pill st-${s}">${ST[s]}</span>`;
+const catPill=a=>{const k=cat(a);return`<span class="pill" style="background:color-mix(in srgb,${k.c} 20%,transparent)"><span class="dot" style="background:${k.c}"></span>${a} · ${k.name}</span>`};
+
+/* ============ alerts ============ */
+function checkAlerts(uid,manual){
+  const u=S.users.find(x=>x.id===uid),p=prof(u);let n=0;
+  for(const al of S.alerts.filter(a=>a.uid===uid&&a.active)){
+    const c=city(al.loc),cur=nowAqi(al.loc),fc=forecast(al.loc).slice(0,24),pk=fc.reduce((m,f)=>f.aqi>m.aqi?f:m,fc[0]);
+    let msg=null;
+    if(al.type==='flood'){const days=[0,1,2].map(d=>floodScore(al.loc,d)),today=days[0],worst=days.reduce((m,f,i)=>f.level>m.f.level?{f,i}:m,{f:days[0],i:0});
+      if(al.mode==='current'&&today.level>=al.thr)msg=`${c.name}: flood risk is ${FLOOD[today.level]} today (score ${today.score}/100). Avoid low-lying roads and riverbanks.`;
+      if(al.mode==='forecast'&&worst.f.level>=al.thr)msg=`${c.name}: flood risk is forecast to be ${FLOOD[worst.f.level]} ${['today','tomorrow','the day after tomorrow'][worst.i]} (${Math.round(worst.f.next)} mm of rain expected). Prepare and avoid low-lying areas.`;
+    }
+    else if(al.mode==='current'&&cur>al.thr)msg=`${c.name}: AQI is ${cur} now (${cat(cur).name}), above your limit of ${al.thr}.`;
+    else if(al.mode==='forecast'&&pk.aqi>al.thr)msg=`${c.name}: AQI is forecast to reach ${pk.aqi} at ${fmtH(pk.time)} ${dayLabel(pk.time).toLowerCase()}, above your limit of ${al.thr}.`;
+    if(!msg)continue;
+    const key=al.id+'|'+Math.floor(NOW/(6*HOUR));
+    if(S.notifs.some(x=>x.key===key))continue;
+    S.notifs.unshift({id:nid(),key,uid,alert:al.id,msg,channel:p?.notify==='email'?'Email (simulated) + in-app':'In-app',time:Date.now(),read:false});n++;
+  }
+  save();if(manual)toast(n?`${n} new notification${n>1?'s':''}`:'No alerts triggered right now');
+  return n;
+}
+
+/* ============ charts ============ */
+let ROs=[],AFTER=[];
+function lineChart(id,opt){
+  const box=document.getElementById(id);if(!box)return;
+  const svg=box.querySelector('svg'),tip=box.querySelector('.tip');
+  const draw=()=>{
+    const W=box.clientWidth,H=box.clientHeight;if(!W)return;
+    const narrow=W<520,m={l:36,r:10,t:10,b:26},iw=W-m.l-m.r,ih=H-m.t-m.b;
+    const base=opt.series[0].pts,tmin=Math.min(...opt.series.map(s=>s.pts[0].t)),tmax=Math.max(...opt.series.map(s=>s.pts[s.pts.length-1].t));
+    const vals=opt.series.flatMap(s=>s.pts.map(p=>p.v)).concat((opt.band||[]).map(b=>b.hi));
+    const ymax=Math.max(opt.ymin||100,Math.ceil(Math.max(...vals)/25)*25+10);
+    const x=t=>m.l+(t-tmin)/(tmax-tmin||1)*iw,y=v=>m.t+ih-v/ymax*ih;
+    let g='',lo=0;
+    for(const c of CATS){if(lo>=ymax)break;const hi=Math.min(c.max,ymax);g+=`<rect x="${m.l}" y="${y(hi)}" width="${iw}" height="${y(lo)-y(hi)}" fill="${c.c}" opacity=".11"/>`;lo=c.max}
+    const ys=ymax>260?100:ymax>130?50:25;
+    for(let v=0;v<=ymax;v+=ys)g+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y(v)}" y2="${y(v)}" stroke="currentColor" opacity=".08"/><text class="axis" x="${m.l-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+    const spanH=(tmax-tmin)/HOUR,steps=[3,6,12,24,48,72,168],want=narrow?4:8,xs=steps.find(s=>spanH/s<=want)||168;
+    let t=Math.ceil(tmin/HOUR)*HOUR;while(new Date(t).getHours()%Math.min(xs,24)!==0)t+=HOUR;
+    for(;t<=tmax;t+=xs*HOUR){const lab=xs>=24?fmtD(t).replace(/^\w+ /,''):(new Date(t).getHours()===0?fmtD(t).split(' ')[0]:fmtH(t));
+      g+=`<line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${m.t+ih}" stroke="currentColor" opacity=".06"/><text class="axis" x="${x(t)}" y="${H-8}" text-anchor="middle">${lab}</text>`}
+    if(opt.band){const b=opt.band;g+=`<path d="M${b.map(p=>x(p.t)+','+y(p.hi)).join('L')}L${b.slice().reverse().map(p=>x(p.t)+','+y(p.lo)).join('L')}Z" fill="${opt.series[opt.bandOf||0].color}" opacity=".16"/>`}
+    for(const s of opt.series)g+=`<path d="M${s.pts.map(p=>x(p.t).toFixed(1)+','+y(p.v).toFixed(1)).join('L')}" fill="none" stroke="${s.color}" stroke-width="${s.w||2.4}" ${s.dash?'stroke-dasharray="5 4"':''} stroke-linejoin="round"/>`;
+    if(opt.now&&opt.now>=tmin&&opt.now<=tmax)g+=`<line x1="${x(opt.now)}" x2="${x(opt.now)}" y1="${m.t}" y2="${m.t+ih}" stroke="currentColor" stroke-dasharray="3 3" opacity=".55"/><text class="axis" x="${x(opt.now)+5}" y="${m.t+12}">Now</text>`;
+    g+=`<line class="guide" x1="0" x2="0" y1="${m.t}" y2="${m.t+ih}" stroke="currentColor" opacity="0"/>`;
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.color='var(--ink)';svg.innerHTML=g;
+    const all=opt.series[opt.tipOf||0].pts;
+    box.onmousemove=e=>{const r=box.getBoundingClientRect(),px=e.clientX-r.left,tt=tmin+(px-m.l)/iw*(tmax-tmin);
+      let k=0,bd=1e18;all.forEach((p,i)=>{const d=Math.abs(p.t-tt);if(d<bd){bd=d;k=i}});
+      const gd=svg.querySelector('.guide');gd.setAttribute('x1',x(all[k].t));gd.setAttribute('x2',x(all[k].t));gd.setAttribute('opacity',.4);
+      tip.innerHTML=opt.tip(all[k],k);tip.hidden=false;const tw=tip.offsetWidth;tip.style.left=Math.min(Math.max(0,x(all[k].t)-tw/2),W-tw)+'px';tip.style.top='4px'};
+    box.onmouseleave=()=>{tip.hidden=true;const gd=svg.querySelector('.guide');if(gd)gd.setAttribute('opacity',0)};
+  };
+  const ro=new ResizeObserver(draw);ro.observe(box);ROs.push(ro);
+}
+const fig=(id,cls='')=>`<div class="fig ${cls}" id="${id}"><svg role="img"></svg><div class="tip" hidden></div></div>`;
+
+/* ============ icons ============ */
+const IC={dash:'M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z',fc:'M3 17l6-6 4 4 8-8M15 7h6v6',act:'M13 4a2 2 0 1 0 0-.01M7 21l3-7 3 3v5M10 14l-1-4 5-2 3 4h3',loc:'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+tr:'M4 20V10M10 20V4M16 20v-7M22 20H2',bell:'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',ov:'M3 3v18h18M7 15l4-4 3 3 5-6',src:'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+ai:'M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M6 6h12v12H6zM10 10h4v4h-4z',rule:'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',users:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3',db:'M3 5h18v4H3zM3 10h18v4H3zM3 15h18v4H3z',check:'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',map:'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',out:'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3'};
+const ico=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${IC[k]}"/></svg>`;
+const LOGO=`<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#33b5a7"/><path d="M7 13c4-3 7 3 11 0s5-2 7-1M7 19c4-3 7 3 11 0s5-2 7-1" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`;
+
+/* ============ navigation ============ */
+const NAV={
+  guest:[['dashboard','Dashboard','dash'],['map','Risk map','map'],['forecast','Forecast','fc'],['activities','Activities','act'],['locations','Locations','loc'],['trends','Trends','tr']],
+  user:[['dashboard','Dashboard','dash'],['checkin','Daily check-in','check'],['map','Risk map','map'],['forecast','Forecast','fc'],['activities','Activities','act'],['locations','Locations','loc'],['trends','Trends','tr'],['alerts','Alerts','bell'],['profile','Health profile','user']],
+  admin:[['admin-overview','Overview','ov'],['admin-sources','Data sources','src'],['admin-model','AI model','ai'],['admin-rules','Rules and thresholds','rule'],['admin-reports','Community reports','check'],['admin-users','Users','users'],['admin-database','Database design','db'],['dashboard','Dashboard','dash'],['map','Risk map','map'],['forecast','Forecast','fc'],['trends','Trends','tr']]};
+const TITLES={checkin:'Daily check-in',map:'Risk map','admin-reports':'Community reports',dashboard:'Today’s conditions',forecast:'72-hour forecast',activities:'Activity recommendations',locations:'Locations',trends:'Historical trends',alerts:'Alerts & notifications',profile:'Health profile','admin-overview':'Admin overview','admin-sources':'Data sources','admin-model':'AI prediction model','admin-rules':'Rules and thresholds','admin-users':'User management','admin-database':'Database design'};
+let UI={mapLayer:'combined',mapCity:null,mapSel:null,mapT:null,mapGo:null,distQ:'',distState:'',distAll:false,repCity:'',authTab:'login',authErr:'',fcDay:0,actFilter:'all',locQ:'',trDays:7,trCmp:'',btCity:'kl',dbTable:'User',userQ:''};
+
+function shell(r,v,body){
+  const u=me(),unread=u?S.notifs.filter(n=>n.uid===u.id&&!n.read).length:0;
+  const locs=r==='user'?[...new Set([...(S.saved[u.id]||[]),curLoc()])]:CITIES.map(c=>c.id);
+  const nav=NAV[r].map(([k,l,i],idx)=>(r==='admin'&&idx===7?'<div class="sep">User-facing screens</div>':'')+`<a href="#${k}" class="${k===v?'on':''}">${ico(i)}${l}</a>`).join('');
+  const showLoc=['dashboard','forecast','activities','trends'].includes(v),showSearch=v==='dashboard';
+  return`<div class="app"><aside class="side"><div class="brand">${LOGO}AirWise</div><nav class="nav">${nav}</nav>
+  <div class="side-foot">Real data: Open-Meteo<br>Updated ${fmtFull(FETCHED)}<br>Signed in as ${esc(r==='guest'?'Guest':r==='admin'?'Administrator':'Registered user')}</div></aside>
+  <div class="main"><header class="top"><h1>${TITLES[v]}</h1><div class="top-r">
+  ${showSearch?placeSearch():''}
+  ${showLoc?`<select data-chg="loc" aria-label="Location" style="width:auto;min-width:180px">${locs.map(id=>`<option value="${id}" ${id===curLoc()?'selected':''}>${esc(city(id).name)}</option>`).join('')}</select>`:''}
+  ${r==='user'?`<a class="btn ghost bell" href="#alerts" aria-label="Notifications">${ico('bell').replace('<svg','<svg width="20" height="20"')}${unread?`<b>${unread}</b>`:''}</a>`:''}
+  ${r==='guest'?`<button class="btn sm" data-act="signin">Sign in / Register</button>`:`<span class="small muted">${esc(u.name)}</span><button class="btn ghost sm" data-act="logout">${ico('out').replace('<svg','<svg width="16" height="16"')}Sign out</button>`}
+  </div></header><main class="content">${body}</main>
+  <footer class="small muted" style="padding:0 clamp(16px,3vw,32px) 28px;max-width:1240px">Air quality: <a href="https://atmosphere.copernicus.eu/">CAMS ENSEMBLE</a> (Copernicus Atmosphere Monitoring Service). Weather and <a href="https://www.globalfloods.eu/">GloFAS</a> river discharge. All via <a href="https://open-meteo.com/">Open-Meteo</a>, updated ${fmtFull(FETCHED)}. District boundaries: <a href="https://www.geoboundaries.org/">geoBoundaries</a> (CC BY 3.0). Place names: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Check-ins marked “sample” are demo data. Advice is general guidance; follow official warnings in a flood.</footer></div></div>`;
+}
+
+/* ============ auth ============ */
+function vAuth(){
+  const reg=UI.authTab==='register';
+  const city=`<svg class="city" viewBox="0 0 800 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+   <defs><linearGradient id="hz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6d7a2" stop-opacity="0"/><stop offset="1" stop-color="#f6d7a2" stop-opacity=".55"/></linearGradient></defs>
+   <circle cx="620" cy="120" r="46" fill="#ffe2a8" opacity=".85"/>
+   <path d="M0 300V190h40v-30h30v40h30v-70h20v-20h14v20h20v100h30v-50h40v60h26v-120l18-30 18 30v120h30v-80h50v90h30v-40h40v-60h16v-16h12v16h16v90h40v-30h36v50h30v-110h44v120h40v-50h30v70h34v80z" fill="#0b3a40" opacity=".55"/>
+   <path d="M0 300v-60h60v-40h40v50h50v-30h60v40h40v-70h30l10-20 10 20v80h60v-40h50v60h40v-90h40v100h50v-50h60v40h50v-60h60v70h40v-30h50v90z" fill="#072a2f"/>
+   <rect x="0" y="120" width="800" height="180" fill="url(#hz)"/></svg>`;
+  return`<div class="auth"><section class="auth-art"><div class="brand" style="padding:0">${LOGO}AirWise</div>
+   <h1>Know the air before you step outside.</h1>
+   <p>AI-powered air quality forecasts for Malaysian cities, with activity advice tuned to your health profile.</p>
+   <div class="scale" style="max-width:380px">${CATS.map(c=>`<div style="background:${c.c}"></div>`).join('')}</div>${city}</section>
+   <div class="auth-form"><form data-form="${reg?'register':'login'}" novalidate>
+    <div class="tabs"><button type="button" class="${reg?'':'on'}" data-act="authtab" data-v="login">Sign in</button><button type="button" class="${reg?'on':''}" data-act="authtab" data-v="register">Create account</button></div>
+    <h2 style="font-size:26px">${reg?'Create your account':'Welcome back'}</h2>
+    ${reg?`<label class="f">Full name<input type="text" name="name" autocomplete="name" required></label>`:''}
+    <label class="f">Email<input type="email" name="email" autocomplete="email" required></label>
+    <label class="f">Password<input type="password" name="pw" autocomplete="${reg?'new-password':'current-password'}" required></label>
+    ${reg?`<label class="f">Confirm password<input type="password" name="pw2" autocomplete="new-password" required></label>`:''}
+    <div class="err">${esc(UI.authErr)}</div>
+    <button class="btn" type="submit">${reg?'Create account':'Sign in'}</button>
+    <button class="btn ghost" type="button" data-act="guest">Continue as guest</button>
+    ${reg?'':`<div class="demo"><b>Demo accounts</b><div class="row"><button type="button" class="btn ghost sm" data-act="demo" data-e="aina@demo.my" data-p="demo123">User: Aina (asthma)</button><button type="button" class="btn ghost sm" data-act="demo" data-e="daniel@demo.my" data-p="demo123">User: Daniel (senior)</button><button type="button" class="btn ghost sm" data-act="demo" data-e="admin@demo.my" data-p="admin123">Admin</button></div><span class="muted small">Passwords: demo123 / admin123</span></div>`}
+   </form></div></div>`;
+}
+
+/* ============ user views ============ */
+function vDashboard(){
+  const cid=curLoc(),c=city(cid),s=DATA[cid],a=nowAqi(cid),k=cat(a),P=pollutants(cid),fc=forecast(cid).slice(0,24),j=HIST-1;
+  const u=me(),p=prof(u),grp=groupOf(p);
+  const recs=recommend(cid,p).filter(x=>!x.act.indoor);
+  const pref=p?.acts||['walk','run','picnic'];
+  recs.sort((x,y)=>(pref.includes(y.act.id)-pref.includes(x.act.id))||STO[x.status]-STO[y.status]);
+  const arc=Math.min(a/300,1)*490;
+  const feedOff=!S.sources[0].active;
+  return`${feedOff?`<div class="banner">The live air-quality feed is paused by the administrator. Showing the last available reading.</div>`:''}
+  ${role()==='guest'?`<div class="banner info">You're browsing as a guest. <a href="#" data-act="signin">Sign in</a> to get recommendations tuned to your health, saved locations and alerts.</div>`:''}
+  <section class="hero" style="--k:${k.c}">
+   <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="78" class="trk"/><circle cx="100" cy="100" r="78" class="arc" stroke="${k.c}" stroke-dasharray="${arc} 490" transform="rotate(-90 100 100)"/></svg><div class="ring-n"><b>${a}</b><span>US AQI</span></div></div>
+   <div><div class="muted">${esc(c.name)}, ${esc(c.state)} · updated ${fmtH(NOW)} today</div><h2>${k.name}</h2><p style="margin:0;max-width:60ch">${k.msg}</p>
+   ${grp==='Sensitive'&&a>50?`<p style="margin:10px 0 0;font-weight:600">Your profile puts you in the sensitive group, so your thresholds are stricter.</p>`:''}
+   <div class="scale">${CATS.map(x=>`<div style="background:${x.c};${x===k?'outline:2px solid var(--ink);outline-offset:1px':''}"></div>`).join('')}</div><div class="scale-l"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>300</span><span>500</span></div></div>
+  </section>
+  ${u&&role()==='user'&&!(S.checkins||[]).some(x=>x.uid===u.id&&dayKey(x.time)===dayKey(Date.now()))?`<div class="banner info row between"><span>You haven't done today's check-in yet. It takes under a minute and shows your neighbours what conditions are like.</span><a class="btn sm" href="#checkin">Check in now</a></div>`:''}
+  ${(()=>{const hd=homeDistrict();if(!hd)return'';const z=dZone(hd);return`<div class="card row between"><div><div class="small muted">My area</div><h3 style="margin:2px 0 0">${prof(me())?.place?esc(prof(me()).place.n)+' · ':''}${esc(hd.name)}, ${esc(hd.state)}</h3></div><div class="row">${catPill(z.a)}${zPill(z.flood,'Flood: '+FLOOD[z.flood])}<a class="btn ghost sm" href="#map" data-act="mapcity2" data-v="${hd.id}">View on map</a></div></div>`})()}
+  ${(()=>{const R=routine(cid,p);return`<div class="card"><div class="row between"><h3 style="margin:0">Your day at a glance</h3><span class="small muted">${grp} group · ${esc(c.name)}</span></div>
+   <div class="routine">${R.items.map(x=>`<div class="rt" data-q="${x.id}"><div class="small muted" style="font-weight:600">${x.q}</div><div><span class="pill ${TONE[x.tone]}" style="font-size:14px">${esc(x.ans)}</span></div><p>${esc(x.why)}</p>${x.when?`<div class="small"><b>Best time:</b> ${esc(x.when)}</div>`:''}</div>`).join('')}</div></div>`})()}
+  <div class="card"><div class="row between"><h3 style="margin:0">Flood risk, next 3 days</h3><a href="#map" class="small">Open risk map</a></div>
+   <div class="g3" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">${[0,1,2].map(d=>{const f=floodScore(cid,d);return`<div class="tile"><div class="l">${['Today','Tomorrow',fmtD(NOW+48*HOUR)][d]}</div><div class="v">${FLOOD[f.level]}<small>${f.score}/100</small></div><div class="bar"><i style="width:${f.score}%;background:${ZONES[f.level].c}"></i></div><div class="small muted" style="margin-top:6px">${Math.round(f.next)} mm rain expected</div></div>`}).join('')}</div>
+   ${floodScore(cid,0).boost?`<p class="small" style="margin:10px 0 0">Today's level includes community check-ins reporting flooding nearby.</p>`:''}</div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Next 24 hours</h3><a href="#forecast" class="small">Full forecast</a></div>
+   <div class="strip" style="margin-top:12px">${fc.map(f=>{const kk=cat(f.aqi);return`<div class="hr" style="--k:${kk.c};--t:${kk.t}" title="${kk.name}"><span>${fmtH(f.time)}</span><b>${f.aqi}</b></div>`}).join('')}</div></div>
+  <div class="g2">
+   <div class="card"><h3>Pollutants</h3><div class="g3" style="gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">${POLS.map(([key,l,un,lim,dp])=>{const v=P[key],pc=Math.min(100,v/lim*100);return`<div class="tile"><div class="l">${l}</div><div class="v">${v.toFixed(dp)}<small>${un}</small></div><div class="bar"><i style="width:${pc}%;background:${pc>100?'var(--bad)':pc>66?'var(--warn)':'var(--go)'}"></i></div></div>`}).join('')}</div>
+   <p class="small muted" style="margin:10px 0 0">Bars compare each reading with the WHO guideline (24-hour; ozone 8-hour).</p></div>
+   <div class="card"><h3>Weather</h3><div class="g2" style="gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))">
+    <div class="tile"><div class="l">Temperature</div><div class="v">${s.temp[j]}<small>°C</small></div></div>
+    <div class="tile"><div class="l">Humidity</div><div class="v">${s.hum[j]}<small>%</small></div></div>
+    <div class="tile"><div class="l">Wind</div><div class="v">${s.wind[j]}<small>m/s</small></div></div>
+    <div class="tile"><div class="l">Rain (last hour)</div><div class="v">${s.rain[j]}<small>mm</small></div></div></div>
+    <p class="small muted" style="margin:10px 0 0">Stronger wind and rain usually clear pollution; the model uses both.</p></div>
+  </div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Recommended for you</h3><a href="#activities" class="small">All activities</a></div>
+   ${recs.slice(0,4).map(recRow).join('')}</div>`;
+}
+function recRow(r,i,arr,withFb){
+  return`<div class="rec"><div><h4>${esc(r.act.name)}</h4><div class="small muted">${intOf(r.act)} intensity${r.rule?` · ${r.group} thresholds: go ≤ ${r.rule.go}, caution ≤ ${r.rule.caution}`:''}</div>
+   <p style="margin:6px 0 2px">${esc(r.advice)} ${r.extra?`<b>${esc(r.extra)}</b>`:''}</p><div class="small"><b>Best time:</b> ${esc(r.window)}</div>
+   ${withFb?`<div class="row" style="margin-top:8px"><button class="btn ghost sm" data-act="fb" data-a="${r.act.id}" data-r="1">Helpful</button><button class="btn ghost sm" data-act="fb" data-a="${r.act.id}" data-r="0">Not helpful</button></div>`:''}</div>
+   <div>${stPill(r.status)}</div></div>`;
+}
+function vForecast(){
+  const cid=curLoc(),s=DATA[cid],fc=forecast(cid),past=[];
+  for(let j=HIST-24;j<HIST;j++)past.push({t:s.time[j],v:aqi(s.pm[j])});
+  const fpts=[{t:NOW,v:nowAqi(cid)},...fc.map(f=>({t:f.time,v:f.aqi}))],cams=[{t:NOW,v:nowAqi(cid)},...fc.map((f,k)=>({t:f.time,v:aqi(s.pm[HIST+k])}))];
+  AFTER.push(()=>lineChart('fcChart',{series:[{pts:fpts,color:'var(--pri)'},{pts:past,color:'var(--muted)',w:2},{pts:cams,color:'#c2410c',w:1.6,dash:true}],band:fc.map(f=>({t:f.time,lo:f.lo,hi:f.hi})),now:NOW,
+    tip:(p,k)=>{const f=fc[k-1];return f?`<b>${dayLabel(f.time)} ${fmtH(f.time)}</b><br>AQI ${f.aqi} · ${cat(f.aqi).name}<br>Likely range ${f.lo}–${f.hi}<br>PM2.5 ${f.pm.toFixed(1)} µg/m³<br>CAMS forecast: AQI ${cams[k].v}`:`<b>Now</b><br>AQI ${p.v}`}}));
+  const n24=fc.slice(0,24),pk=n24.reduce((m,f)=>f.aqi>m.aqi?f:m),lw=n24.reduce((m,f)=>f.aqi<m.aqi?f:m);
+  const days=[0,1,2].map(d=>fc.slice(d*24,d*24+24));
+  const md=MODEL;
+  const rows=days[UI.fcDay];
+  return`<div class="card"><div class="row between"><h3 style="margin:0">${esc(city(cid).name)}: predicted AQI</h3><span class="small muted">Model v${S.models.find(m=>m.active).version} · typical error ±${md.maeAqi.toFixed(0)} AQI</span></div>
+   <div class="row small muted" style="margin:6px 0 8px;gap:18px"><span><span class="dot" style="background:var(--muted)"></span> Observed (last 24 h)</span><span><span class="dot" style="background:var(--pri)"></span> AI forecast</span><span><span class="dot" style="background:var(--pri);opacity:.3"></span> Likely range</span><span><span class="dot" style="background:#c2410c"></span> CAMS forecast (for comparison)</span></div>
+   ${fig('fcChart')}</div>
+  <div class="g4">
+   <div class="card kpi"><div class="small muted">Peak in next 24 h</div><div class="v">${pk.aqi}</div><div class="small">${dayLabel(pk.time)} ${fmtH(pk.time)} · ${cat(pk.aqi).name}</div></div>
+   <div class="card kpi"><div class="small muted">Cleanest hour</div><div class="v">${lw.aqi}</div><div class="small">${dayLabel(lw.time)} ${fmtH(lw.time)} · ${cat(lw.aqi).name}</div></div>
+   ${days.slice(0,2).map((d,i)=>{const av=aqi(avg(d.map(f=>f.pm)));return`<div class="card kpi"><div class="small muted">${i?'Day after':'Next 24 h'} average</div><div class="v">${av}</div><div class="small">${cat(av).name}</div></div>`}).join('')}
+  </div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Hour by hour</h3><div class="tabs">${days.map((d,i)=>`<button class="${i===UI.fcDay?'on':''}" data-act="fcday" data-v="${i}">${['Next 24 h','24–48 h','48–72 h'][i]}</button>`).join('')}</div></div>
+   <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Time</th><th>AQI</th><th class="n">PM2.5 (µg/m³)</th><th class="n">Temp (°C)</th><th class="n">Humidity</th><th class="n">Wind (m/s)</th><th class="n">Rain (mm)</th></tr></thead>
+   <tbody>${rows.map(f=>`<tr><td style="white-space:nowrap">${dayLabel(f.time)} ${fmtH(f.time)}</td><td>${catPill(f.aqi)}</td><td class="n">${f.pm.toFixed(1)}</td><td class="n">${f.temp}</td><td class="n">${f.hum}%</td><td class="n">${f.wind}</td><td class="n">${f.rain}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Flood risk forecast</h3><span class="small muted">Score out of 100 · levels set by the admin</span></div>
+   <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Day</th><th>Level</th><th class="n">River discharge (m³/s)</th><th class="n">Higher than % of days since 1995</th><th class="n">Rain forecast that day (mm)</th><th class="n">Community reports</th><th class="n">Score</th></tr></thead>
+   <tbody>${[0,1,2].map(d=>{const f=floodScore(cid,d);return`<tr><td>${['Today','Tomorrow',fmtD(NOW+48*HOUR)][d]}</td><td>${zPill(f.level,FLOOD[f.level])}</td><td class="n">${Math.round(f.q).toLocaleString()}</td><td class="n">${Math.round(f.pct)}%</td><td class="n">${Math.round(f.next)}</td><td class="n">${d?'–':'+'+f.boost}</td><td class="n"><b>${f.score}</b></td></tr>`}).join('')}</tbody></table></div>
+   <p class="small muted" style="margin:10px 0 0">Score = how high the nearest river is compared with its own daily flow since 1995 (up to 60, GloFAS) + rain forecast for that day (up to 25) + recent community flood reports (up to 30), capped at 100.</p></div>`;
+}
+function vActivities(){
+  const cid=curLoc(),u=me(),p=prof(u),grp=groupOf(p),a=nowAqi(cid);
+  let recs=recommend(cid,p);
+  if(u){for(const r of recs){const key=`${u.id}|${r.act.id}|${cid}|${NOW}`;if(!S.recs.some(x=>x.key===key))S.recs.unshift({id:nid(),key,uid:u.id,act:r.act.id,loc:cid,status:r.status,window:r.window,time:NOW})}S.recs=S.recs.slice(0,300);save()}
+  const pref=p?.acts||[];
+  if(UI.actFilter==='pref')recs=recs.filter(r=>pref.includes(r.act.id));
+  if(UI.actFilter==='out')recs=recs.filter(r=>r.act.out);
+  recs.sort((x,y)=>STO[x.status]-STO[y.status]);
+  const why=p?[p.age!=='adult'?(p.age==='child'?'child':'age 65+'):'',...(p.cond||[]).map(c=>CONDS.find(x=>x[0]===c)?.[1]||c),p.kids?'children at home':''].filter(Boolean):[];
+  return`<div class="card"><div class="row between"><div><h3 style="margin:0 0 4px">${esc(city(cid).name)} · ${catPill(a)}</h3>
+   <div class="small muted">Tuned for: <b>${grp} group</b>${why.length?` (${esc(why.join(', '))})`:''}. ${u?'<a href="#profile">Edit health profile</a>':'Sign in to personalise.'}</div></div>
+   <div class="tabs"><button class="${UI.actFilter==='all'?'on':''}" data-act="actf" data-v="all">All</button>${u?`<button class="${UI.actFilter==='pref'?'on':''}" data-act="actf" data-v="pref">My activities</button>`:''}<button class="${UI.actFilter==='out'?'on':''}" data-act="actf" data-v="out">Outdoor only</button></div></div>
+   ${recs.length?recs.map((r,i,arr)=>recRow(r,i,arr,!!u)).join(''):'<div class="empty" style="margin-top:14px">No activities match. Add preferred activities in your health profile.</div>'}</div>
+   <p class="small muted" style="margin:0">Best times come from the AI forecast for the next 24 hours (6 am–10 pm). Thresholds are set by the administrator in Recommendation rules. This is general guidance, not medical advice.</p>`;
+}
+function vLocations(){
+  const u=me(),saved=u?(S.saved[u.id]||[]):[],q=UI.locQ.toLowerCase();
+  const list=CITIES.filter(c=>!q||c.name.toLowerCase().includes(q)||c.state.toLowerCase().includes(q));
+  list.sort((a,b)=>saved.includes(b.id)-saved.includes(a.id));
+  return`<div class="row"><input type="search" placeholder="Search city or state" value="${esc(UI.locQ)}" data-inp="locq" style="max-width:340px" aria-label="Search locations">
+   <span class="muted small">${u?`${saved.length} saved · `:''}${CITIES.length} cities</span></div>
+  <div class="g3" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))">${list.map(c=>{const a=nowAqi(c.id),k=cat(a),fc=forecast(c.id).slice(0,24),mx=Math.max(...fc.map(f=>f.aqi),a);
+   const sp=fc.map((f,i)=>`${(i/23*200).toFixed(1)},${(40-f.aqi/Math.max(mx,100)*36).toFixed(1)}`).join(' ');
+   return`<div class="card loc" style="border-top:5px solid ${k.c}"><div class="row between"><div><b>${esc(c.name)}</b><div class="small muted">${esc(c.state)}</div></div>
+    ${u?`<button class="btn ghost sm" data-act="save" data-v="${c.id}" aria-pressed="${saved.includes(c.id)}">${saved.includes(c.id)?'Saved':'Save'}</button>`:''}</div>
+    <div class="row"><span class="big">${a}</span><span class="small" style="font-weight:600">${k.name}</span></div>
+    <svg viewBox="0 0 200 44" style="width:100%;height:44px" preserveAspectRatio="none" aria-label="Next 24 hours"><polyline points="${sp}" fill="none" stroke="${k.c}" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="row between small muted"><span>Next 24 h peak: ${Math.max(...fc.map(f=>f.aqi))}</span><button class="btn sm" data-act="view" data-v="${c.id}">View</button></div></div>`}).join('')||'<div class="empty">No locations match your search.</div>'}</div>`;
+}
+function vTrends(){
+  const cid=curLoc(),s=DATA[cid],n=UI.trDays*24,from=HIST-n;
+  const pts=[];for(let j=from;j<HIST;j++)pts.push({t:s.time[j],v:aqi(s.pm[j])});
+  const series=[{pts,color:'var(--pri)',w:1.8}];
+  if(UI.trCmp&&UI.trCmp!==cid){const s2=DATA[UI.trCmp],p2=[];for(let j=from;j<HIST;j++)p2.push({t:s2.time[j],v:aqi(s2.pm[j])});series.push({pts:p2,color:'#c2410c',w:1.6,dash:true})}
+  AFTER.push(()=>lineChart('trChart',{series,tip:(p,k)=>`<b>${fmtD(p.t)} ${fmtH(p.t)}</b><br>${esc(city(cid).name)}: AQI ${p.v}${series[1]?`<br>${esc(city(UI.trCmp).name)}: AQI ${series[1].pts[k].v}`:''}`}));
+  const daily={};for(let j=from;j<HIST;j++){const k=dayKey(s.time[j]);(daily[k]=daily[k]||{t:s.time[j],v:[]}).v.push(s.pm[j])}
+  const dl=Object.values(daily).map(d=>({t:d.t,a:aqi(avg(d.v))}));
+  const counts=CATS.map(()=>0);pts.forEach(p=>counts[CATS.indexOf(cat(p.v))]++);
+  const vs=pts.map(p=>p.v),mx=Math.max(...vs),mxp=pts.find(p=>p.v===mx);
+  return`<div class="card"><div class="row between"><div class="tabs">${[7,14,30].map(d=>`<button class="${UI.trDays===d?'on':''}" data-act="trdays" data-v="${d}">${d} days</button>`).join('')}</div>
+   <label class="row small" style="gap:8px">Compare with<select data-chg="trcmp" style="width:auto;min-width:170px"><option value="">None</option>${CITIES.filter(c=>c.id!==cid).map(c=>`<option value="${c.id}" ${UI.trCmp===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label></div>
+   <div class="row small muted" style="margin:10px 0 6px;gap:18px"><span><span class="dot" style="background:var(--pri)"></span> ${esc(city(cid).name)}</span>${series[1]?`<span><span class="dot" style="background:#c2410c"></span> ${esc(city(UI.trCmp).name)}</span>`:''}</div>${fig('trChart')}</div>
+  <div class="g4"><div class="card kpi"><div class="small muted">Average AQI</div><div class="v">${Math.round(avg(vs))}</div></div>
+   <div class="card kpi"><div class="small muted">Highest hour</div><div class="v">${mx}</div><div class="small">${fmtD(mxp.t)} ${fmtH(mxp.t)}</div></div>
+   <div class="card kpi"><div class="small muted">Lowest hour</div><div class="v">${Math.min(...vs)}</div></div>
+   <div class="card kpi"><div class="small muted">Hours above 100</div><div class="v">${vs.filter(v=>v>100).length}</div><div class="small">of ${vs.length}</div></div></div>
+  <div class="g2"><div class="card"><h3>Daily average AQI</h3>${dl.slice(-14).map(d=>{const k=cat(d.a);return`<div class="hbar"><span>${fmtD(d.t)}</span><div class="b" style="width:${Math.min(100,d.a/200*100)}%;background:${k.c}"></div><b class="n">${d.a}</b></div>`}).join('')}${dl.length>14?'<p class="small muted">Showing the latest 14 days.</p>':''}</div>
+   <div class="card"><h3>Time spent in each category</h3><div class="dist">${counts.map((n,i)=>n?`<div style="width:${n/pts.length*100}%;background:${CATS[i].c}" title="${CATS[i].name}"></div>`:'').join('')}</div>
+   <table style="margin-top:12px"><tbody>${counts.map((n,i)=>n?`<tr><td><span class="dot" style="background:${CATS[i].c}"></span> ${CATS[i].name}</td><td class="n">${n} h</td><td class="n">${(n/pts.length*100).toFixed(0)}%</td></tr>`:'').join('')}</tbody></table></div></div>`;
+}
+function vAlerts(){
+  const u=me(),als=S.alerts.filter(a=>a.uid===u.id),ns=S.notifs.filter(n=>n.uid===u.id);
+  return`<div class="g2"><div class="card"><h3>Create an alert</h3><form data-form="alert" class="loc" style="gap:14px">
+    <label class="f">Location<select name="loc">${CITIES.map(c=>`<option value="${c.id}" ${c.id===curLoc()?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="f">Alert type<select name="type" data-chg="altype"><option value="air">Air quality (AQI)</option><option value="flood">Flood risk</option></select></label>
+    <div class="thr-air loc" style="gap:10px"><label class="f">Notify me when AQI is above<input type="number" name="thr" min="10" max="500" value="${groupOf(prof(u))==='Sensitive'?100:150}"></label>
+    <div class="row small">${[50,100,150,200].map(v=>`<button type="button" class="btn ghost sm" data-act="thr" data-v="${v}">${v} · ${cat(v).name}</button>`).join('')}</div></div>
+    <div class="thr-flood" hidden><label class="f">Notify me when flood risk reaches<select name="flv"><option value="1">Moderate</option><option value="2" selected>High</option><option value="3">Severe</option></select></label></div>
+    <label class="f">Trigger on<select name="mode"><option value="forecast">Forecast (AQI: next 24 hours, flood: next 3 days)</option><option value="current">Current conditions only</option></select></label>
+    <button class="btn" type="submit">Add alert</button></form></div>
+   <div class="card"><div class="row between"><h3 style="margin:0">My alerts</h3><button class="btn ghost sm" data-act="check">Check now</button></div>
+    ${als.length?`<div class="scroll"><table class="stack" style="margin-top:10px"><thead><tr><th>Location</th><th>Rule</th><th>Status</th><th></th></tr></thead><tbody>${als.map(a=>`<tr><td>${esc(city(a.loc).name)}</td><td>${a.type==='flood'?`Flood risk ${FLOOD[a.thr]} or worse`:`AQI &gt; ${a.thr}`} (${a.mode==='forecast'?'forecast':'current'})</td><td>${a.active?'<span class="pill st-go">Active</span>':'<span class="pill st-caution">Paused</span>'}</td>
+     <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="altog" data-v="${a.id}">${a.active?'Pause':'Resume'}</button><button class="btn danger sm" data-act="aldel" data-v="${a.id}">Delete</button></div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty" style="margin-top:12px">No alerts yet. Create one to be notified before air quality gets worse.</div>'}
+    <p class="small muted">Delivery: ${prof(u)?.notify==='email'?'email (simulated) and in-app':'in-app'}. Change this in your health profile.</p></div></div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Notifications</h3>${ns.some(n=>!n.read)?'<button class="btn ghost sm" data-act="readall">Mark all as read</button>':''}</div>
+   ${ns.length?ns.slice(0,30).map(n=>`<div class="notif ${n.read?'':'unread'}"><span class="dot" style="margin-top:7px;background:${n.read?'var(--line)':'var(--bad)'}"></span><div style="flex:1"><div>${esc(n.msg)}</div><div class="small muted" style="font-weight:400">${fmtFull(n.time)} · ${esc(n.channel)}</div></div>${n.read?'':`<button class="btn ghost sm" data-act="read" data-v="${n.id}">Mark read</button>`}</div>`).join(''):'<div class="empty" style="margin-top:12px">No notifications yet.</div>'}</div>`;
+}
+function vProfile(){
+  const u=me(),p=prof(u)||{age:'adult',cond:[],kids:false,acts:[],home:'kl',notify:'inapp'};
+  return`<form data-form="profile" class="g2">
+   <div class="card loc" style="gap:16px"><h3 style="margin:0">About you</h3>
+    <label class="f">Full name<input type="text" name="name" value="${esc(u.name)}" required></label>
+    <label class="f">Email<input type="email" value="${esc(u.email)}" disabled></label>
+    <div class="f"><b class="small">Age group</b><div class="checks">${[['child','Under 12'],['adult','12–64'],['senior','65 and over']].map(([v,l])=>`<label><input type="radio" name="age" value="${v}" ${p.age===v?'checked':''}>${l}</label>`).join('')}</div></div>
+    <div class="f"><b class="small">Health conditions</b><div class="checks">${CONDS.map(([v,l])=>`<label><input type="checkbox" name="cond" value="${v}" ${p.cond.includes(v)?'checked':''}>${l}</label>`).join('')}</div></div>
+    <div class="checks"><label><input type="checkbox" name="kids" ${p.kids?'checked':''}>Children live in my household</label></div>
+    <div class="banner info small">You are currently in the <b>${groupOf(p)}</b> group. Anyone under 12, over 65, or with a listed condition uses the stricter sensitive-group thresholds.</div></div>
+   <div class="card loc" style="gap:16px"><h3 style="margin:0">Preferences</h3>
+    <div class="f"><b class="small">Activities I do</b><div class="checks">${ACTS.map(a=>`<label><input type="checkbox" name="acts" value="${a.id}" ${p.acts.includes(a.id)?'checked':''}>${esc(a.name)}</label>`).join('')}</div></div>
+    <label class="f">Home location<select name="home">${CITIES.map(c=>`<option value="${c.id}" ${p.home===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="f">Home district (for the map and “My district”)<select name="district"><option value="">Not set</option>${[...new Set(DIST.map(d=>d.state))].sort().map(st=>`<optgroup label="${esc(st)}">${DIST.filter(d=>d.state===st).map(d=>`<option value="${d.id}" ${p.district===d.id?'selected':''}>${esc(d.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+    <label class="f">Notifications<select name="notify"><option value="inapp" ${p.notify==='inapp'?'selected':''}>In-app only</option><option value="email" ${p.notify==='email'?'selected':''}>Email and in-app</option></select></label>
+    <button class="btn" type="submit">Save profile</button>
+    <details><summary style="cursor:pointer;font-weight:600">Change password</summary><div class="loc" style="margin-top:12px">
+     <label class="f">Current password<input type="password" name="pwold" autocomplete="current-password"></label>
+     <label class="f">New password<input type="password" name="pwnew" autocomplete="new-password"></label>
+     <span class="small muted">Leave blank to keep your current password.</span></div></details></div></form>`;
+}
+
+/* ============ daily check-in ============ */
+const firstName=n=>String(n||'').trim().split(/\s+/)[0]||'User';
+const ansText=x=>[QS[0][2][x.air],x.smoke?'Smoke smell':'',QS[2][2][x.rain],'Flooding: '+QS[3][2][x.flood].toLowerCase(),'Breathing discomfort: '+QS[4][2][x.breath].toLowerCase()].filter(Boolean).join(' · ');
+const repRow=x=>`<div class="notif"><span class="dot" style="margin-top:7px;background:${ZONES[x.level].c}"></span><div style="flex:1;font-weight:400"><div><b>${esc(x.name)}</b>${x.area?` · ${esc(x.area)}`:''} · ${esc(city(x.loc).name)}${x.sample?' <span class="small muted">(sample)</span>':''}</div><div class="small muted">${esc(ansText(x))} · ${fmtFull(x.time)}</div></div>${zPill(x.level)}</div>`;
+function vCheckin(){
+  const u=me(),today=(S.checkins||[]).find(x=>x.uid===u.id&&dayKey(x.time)===dayKey(Date.now())),d=today||{loc:curLoc(),area:'',air:0,smoke:0,rain:0,flood:0,breath:0};
+  const mine=(S.checkins||[]).filter(x=>x.uid===u.id);
+  let streak=0;{let day=Date.now();while(mine.some(x=>dayKey(x.time)===dayKey(day))){streak++;day-=24*HOUR}}
+  return`<div class="g2"><form data-form="checkin" class="card loc" style="gap:18px" novalidate>
+   <h3 style="margin:0">${today?'Update today’s check-in':'Today’s check-in'}</h3>
+   <p class="muted" style="margin:0">Five quick questions about conditions where you are now. Your answers appear on the risk map for other users, with your first name only.</p>
+   <div class="g2" style="gap:12px"><label class="f">City<select name="loc">${CITIES.map(c=>`<option value="${c.id}" ${c.id===d.loc?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+   <label class="f">Area (optional)<input type="text" name="area" maxlength="40" placeholder="e.g. Taman Melawati" value="${esc(d.area)}"></label></div>
+   ${QS.map(([k,q,opts])=>`<fieldset class="q"><legend>${q}</legend><div class="checks">${opts.map((o,i)=>`<label><input type="radio" name="${k}" value="${i}" ${+d[k]===i?'checked':''}>${o}</label>`).join('')}</div></fieldset>`).join('')}
+   <button class="btn" type="submit">${today?'Update check-in':'Submit check-in'}</button></form>
+   <div class="loc" style="gap:20px;align-content:start">
+    <div class="card"><h3>Your check-ins</h3><div class="row" style="gap:32px"><div class="kpi"><div class="v">${streak}</div><div class="small muted">day streak</div></div><div class="kpi"><div class="v">${mine.length}</div><div class="small muted">in total</div></div></div>
+     <p style="margin:12px 0 0">${today?`Today you reported ${zPill(ciLevel(today))} in ${esc(city(today.loc).name)}.`:'<span class="muted">You have not checked in today.</span>'}</p></div>
+    <div class="card"><h3>How answers become a colour</h3><table><tbody>${ZONES.map((z,i)=>`<tr><td style="white-space:nowrap">${zPill(i)}</td><td class="small">${['Clear air, no flooding, no discomfort','Slight haze, puddles or full drains, or mild discomfort','Heavy haze or smoke, flooded roads, or breathing discomfort','Homes flooded, or several serious signs together'][i]}</td></tr>`).join('')}</tbody></table></div>
+    <div class="card"><h3>Latest reports in ${esc(city(d.loc).name)}</h3>${reports(d.loc).slice(0,5).map(repRow).join('')||'<div class="empty">No reports yet today.</div>'}</div>
+   </div></div>`;
+}
+
+/* ============ district risk map (geoBoundaries districts, real CAMS / GloFAS data per district) ============ */
+const dById=id=>DIST.find(d=>d.id===id);
+const dIdx=d=>Math.max(0,Math.min(d.pm.length-1,Math.round((NOW/1000-d.t0)/3600)));
+const dAqi=(d,k=0)=>aqi(d.pm[Math.min(d.pm.length-1,dIdx(d)+k)]);
+function dFlood(d,day=0){
+  const rv=d.cities.length?DATA[d.cities[0]].river:d.river,date=ymd(NOW+day*24*HOUR),i=rv.dates.indexOf(date),q=(i>=0?rv.q[i]:rv.q[rv.q.length-1])??0;
+  const st=dIdx(d)+1+day*24;let next=0;for(let j=st;j<Math.min(d.rain.length,st+24);j++)next+=d.rain[j];
+  const pct=riverPct(rv,q),pR=riverPoints(pct),pN=Math.min(25,25*next/60);
+  const boost=day===0?Math.min(30,d.cities.reduce((t,c)=>t+reportBoost(c),0)):0;
+  const score=Math.min(100,Math.round(pR+pN+boost)),t=S.floodT;
+  return{score,q,pct,next,boost,level:score<t[0]?0:score<t[1]?1:score<t[2]?2:3};
+}
+function dZone(d){const a=dAqi(d),f=dFlood(d),rs=d.cities.flatMap(c=>reports(c)),rl=rs.length?Math.round(avg(rs.map(x=>x.level))):null;
+  return{a,f,rs,air:aqiZone(a),flood:f.level,comm:rl,combined:Math.max(aqiZone(a),f.level,rl??0)}}
+const nearestCity=d=>CITIES.reduce((m,c)=>Math.hypot(c.lat-d.lat,c.lng-d.lng)<Math.hypot(m.lat-d.lat,m.lng-d.lng)?c:m,CITIES[0]);
+const districtOfCity=cid=>DIST.find(d=>d.cities.includes(cid));
+const homeDistrict=()=>{const p=prof(me());return p?.district&&dById(p.district)};
+/* the same 4 routine questions, answered from a district's current AQI and flood level */
+function quick(a,fl,p){
+  const grp=groupOf(p),st=(g,int)=>{const r=S.rules.find(x=>x.group===g&&x.int===int);return a<=r.go?'go':a<=r.caution?'caution':'avoid'};
+  const walk=st(grp,intOf(act('walk'))),kids=st('Sensitive',intOf(act('kids'))),run=st(grp,intOf(act('run')));
+  const o=fl>=3?'avoid':(fl===2&&walk==='go')?'caution':walk,k=fl>=2?'avoid':kids,e=fl>=3?'avoid':(fl===2&&run==='go')?'caution':run;
+  const m=a>150?['avoid','Yes, N95']:(a>100&&grp==='Sensitive')?['caution','Yes, wear a mask']:a>100?['caution','Near busy roads']:(a>50&&grp==='Sensitive')?['caution','Optional']:['go','Not needed'];
+  return[{q:'Can I go outside?',tone:o,ans:{go:'Yes',caution:'Keep it short',avoid:'Stay indoors'}[o]},{q:'Should I wear a mask?',tone:m[0],ans:m[1]},{q:'Walk with kids?',tone:k,ans:{go:'Yes',caution:'Short walk only',avoid:'Not right now'}[k]},{q:'Outdoor activities?',tone:e,ans:{go:'Yes',caution:'Light only',avoid:'Indoors instead'}[e]}];
+}
+function sidePanel(id){
+  const d=dById(id);if(!d)return'<div class="empty">Tap a district on the map, or search for one.</div>';
+  const z=dZone(d),p=prof(me()),qa=quick(z.a,z.flood,p),near=nearestCity(d),i=dIdx(d),home=p?.district===d.id;
+  const chips=Array.from({length:12},(_,k)=>{const j=Math.min(d.pm.length-1,i+k+1),a=aqi(d.pm[j]),kk=cat(a);return`<div class="hr" style="--k:${kk.c};--t:${kk.t};width:50px"><span>${fmtH((d.t0+j*3600)*1000)}</span><b>${a}</b></div>`}).join('');
+  const pl=UI.place&&DIST[UI.place.d]===d&&UI.place.kind!=='district'?UI.place:null;
+  return`<div class="row between"><div><h3 style="margin:0;font-size:21px">${esc(pl?pl.n:d.name)}${home&&!pl?' <span class="pill st-go">My district</span>':''}</h3><div class="small muted">${pl?`${esc(d.name)} district, ${esc(d.state)} · readings are for the whole district`:esc(d.state)}</div></div>${zPill(z.combined)}</div>
+   <table><tbody><tr><td>Air quality now</td><td>${catPill(z.a)}</td></tr><tr><td>PM2.5</td><td>${d.pm[i].toFixed(1)} µg/m³</td></tr>
+   <tr><td>Flood risk today</td><td>${zPill(z.flood,FLOOD[z.flood]+' · '+z.f.score+'/100')}</td></tr>
+   <tr><td>Nearest river</td><td>${Math.round(z.f.q).toLocaleString()} m³/s · higher than ${Math.round(z.f.pct)}% of days since ${d.cities.length?1995:2000}</td></tr>
+   <tr><td>Rain, next 24 h</td><td>${Math.round(z.f.next)} mm</td></tr>
+   ${d.cities.length?`<tr><td>Check-ins today</td><td>${z.rs.length?`${z.rs.length} · mostly ${zPill(z.comm)}`:'None yet'}</td></tr>`:''}</tbody></table>
+   <div class="loc" style="gap:6px">${qa.map(x=>`<div class="small" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:10px;align-items:center"><span>${x.q}</span><span class="pill ${TONE[x.tone]}" style="white-space:normal;text-align:right;justify-self:end">${esc(x.ans)}</span></div>`).join('')}</div>
+   <div><div class="small muted" style="margin-bottom:6px">AQI, next 12 hours (CAMS forecast)</div><div class="strip">${chips}</div></div>
+   <div class="row">${me()&&role()==='user'&&(!home||(pl&&p?.place?.n!==pl.n))?`<button class="btn ghost sm" data-act="sethome" data-v="${d.id}">Set as my ${pl?'area':'district'}</button>`:''}<button class="btn sm" data-act="view" data-v="${near.id}">Full forecast: ${esc(near.name)}</button></div>`;
+}
+/* ============ place search (GeoNames, 21,000 Malaysian places) ============ */
+let PLACES=null,PL_LOADING=null,SUGG=[],SUGG_I=-1;
+function loadPlaces(){if(PLACES)return Promise.resolve();return PL_LOADING||(PL_LOADING=fetch('places.json').then(r=>r.json()).then(j=>{PLACES=j.places.map(p=>({n:p[0],l:p[0].toLowerCase(),lat:p[1],lng:p[2],d:p[3],pop:p[4]}))}).catch(()=>{PLACES=[]}))}
+const placeSearch=()=>`<div class="psearch"><svg class="mag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" placeholder="Search a place, e.g. Cheras" data-inp="psearch" aria-label="Search a place" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="sugg"><ul class="sugg" id="sugg" role="listbox" hidden></ul></div>`;
+function findPlaces(q){q=q.trim().toLowerCase();if(q.length<2||!PLACES)return[];const out=[];
+  DIST.forEach((d,i)=>{const l=d.name.toLowerCase();const sc=l===q?0:l.startsWith(q)?1:l.includes(' '+q)?2:9;if(sc<9)out.push({sc:sc-0.5,kind:'district',n:d.name,d:i,lat:d.lat,lng:d.lng,pop:1e9})});
+  for(const p of PLACES){const sc=p.l===q?0:p.l.startsWith(q)?1:p.l.includes(' '+q)?2:(q.length>3&&p.l.includes(q))?3:9;if(sc<9)out.push({sc,kind:'place',...p})}
+  return out.sort((a,b)=>a.sc-b.sc||b.pop-a.pop).slice(0,8)}
+function showSugg(inp){const ul=inp.parentNode.querySelector('.sugg');SUGG=findPlaces(inp.value);SUGG_I=-1;
+  if(!inp.value.trim()||inp.value.trim().length<2){ul.hidden=true;inp.setAttribute('aria-expanded','false');return}
+  ul.innerHTML=PLACES==null?'<li class="small muted" style="padding:10px">Loading places…</li>':SUGG.length?SUGG.map((r,i)=>`<li role="option"><button type="button" data-act="pickplace" data-v="${i}"><b>${esc(r.n)}</b><span class="sub">${r.kind==='district'?'District · '+esc(DIST[r.d].state):esc(DIST[r.d].name)+' district · '+esc(DIST[r.d].state)}</span></button></li>`).join(''):'<li class="small muted" style="padding:10px">No place found. Try a nearby town or taman.</li>';
+  ul.hidden=false;inp.setAttribute('aria-expanded','true')}
+function pickPlace(r){const d=DIST[r.d];UI.place={n:r.n,lat:r.lat,lng:r.lng,d:r.d,kind:r.kind};UI.mapSel=d.id;
+  if(location.hash!=='#map'){UI.mapGo='place';location.hash='map'}else{selectDistrict(d.id);drawPin();goView('place')}}
+function drawPin(){if(!MAPZ)return;MAPZ.pin.selectAll('*').remove();const pl=UI.place;if(!pl||pl.kind==='district')return;const [x,y]=MAPZ.proj([pl.lng,pl.lat]);
+  MAPZ.pin.append('circle').attr('class','pin-halo').attr('cx',x).attr('cy',y).attr('fill','var(--ink)').attr('opacity',.18);
+  MAPZ.pin.append('circle').attr('class','pin-dot').attr('cx',x).attr('cy',y).attr('fill','var(--ink)').attr('stroke','#fff');
+  MAPZ.pin.append('text').attr('class','pin-lab').attr('x',x).attr('y',y).text(pl.n).attr('fill','var(--ink)').attr('font-weight',700).attr('paint-order','stroke').attr('stroke','#fff');
+  MAPZ.rezoom()}
+/* location: browsers block it inside the published page; the button only appears where the browser allows it (e.g. the app hosted on its own site) */
+let GEO_OK=false;
+async function checkGeo(){try{if(!('geolocation' in navigator)||!window.isSecureContext)return;const st=await navigator.permissions?.query({name:'geolocation'});GEO_OK=!!st&&st.state!=='denied';if(GEO_OK&&location.hash==='#map')render()}catch(e){GEO_OK=false}}
+function useMyLocation(){navigator.geolocation.getCurrentPosition(pos=>{const lat=pos.coords.latitude,lng=pos.coords.longitude;let i=DIST.findIndex(d=>d3.geoContains({type:'MultiPolygon',coordinates:d.poly},[lng,lat]));
+  if(i<0){toast('Your location is outside Malaysia’s districts');return}pickPlace({n:'My location',lat,lng,d:i,kind:'place'})},()=>toast('Location permission was not given'),{enableHighAccuracy:false,timeout:10000})}
+let MAPZ=null;
+const VIEWS_BOX={all:[[99.6,0.85],[119.3,7.4]],pen:[[99.6,1.2],[104.6,6.8]],east:[[109.5,0.8],[119.3,7.4]],kv:[[101.3,2.75],[101.95,3.4]]};
+function drawMap(){
+  const box=document.getElementById('mapbox');if(!box)return;
+  if(!window.d3){box.innerHTML='<div class="empty" style="margin:20px">The map library could not load. Check your connection and reload.</div>';return}
+  const W=box.clientWidth,H=box.clientHeight,svg=d3.select(box).select('svg').attr('viewBox',`0 0 ${W} ${H}`);svg.selectAll('*').remove();
+  const proj=d3.geoMercator().fitExtent([[12,12],[W-12,H-12]],{type:'MultiPoint',coordinates:VIEWS_BOX.all}),path=d3.geoPath(proj);
+  const L=UI.mapLayer,land=getComputedStyle(document.body).getPropertyValue('--card')||'#fff',tip=box.querySelector('.tip');
+  DIST.forEach(d=>d._z=dZone(d));
+  const lv=d=>L==='air'?d._z.air:L==='flood'?d._z.flood:L==='comm'?d._z.comm:d._z.combined;
+  const g=svg.append('g');
+  g.selectAll('path.dist').data(DIST).join('path').attr('class','dist').attr('d',d=>path({type:'MultiPolygon',coordinates:d.poly}))
+   .attr('fill',d=>{const v=lv(d);return v==null?'#c3cdd0':ZONES[v].c}).attr('fill-opacity',.8).attr('stroke',land).attr('stroke-width',.7).attr('vector-effect','non-scaling-stroke')
+   .attr('tabindex',0).attr('role','button').attr('aria-label',d=>{const v=lv(d);return`${d.name}, ${d.state}: ${v==null?'no reports':ZONES[v].name}`})
+   .on('click',(e,d)=>selectDistrict(d.id)).on('keydown',(e,d)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectDistrict(d.id)}})
+   .on('mousemove',(e,d)=>{const r=box.getBoundingClientRect(),v=lv(d);tip.innerHTML=`<b>${esc(d.name)}</b> · ${esc(d.state)}<br>AQI ${d._z.a} · ${cat(d._z.a).name}<br>Flood risk ${FLOOD[d._z.flood]}${v!=null?`<br>Overall: ${ZONES[v].name}`:''}`;tip.hidden=false;const x=e.clientX-r.left,y=e.clientY-r.top;tip.style.left=Math.min(x+14,W-tip.offsetWidth-6)+'px';tip.style.top=Math.max(6,y-tip.offsetHeight-10)+'px'})
+   .on('mouseleave',()=>tip.hidden=true);
+  const dots=g.append('g').style('pointer-events','none');
+  if(L==='comm'||L==='combined')for(const c of CITIES){const [x,y]=proj([c.lng,c.lat]);reports(c.id).forEach(rp=>dots.append('circle').datum({x,y,dx:rp.dx,dy:rp.dy}).attr('fill',ZONES[rp.level].c).attr('stroke',land))}
+  const lab=g.append('g').style('pointer-events','none');
+  DIST.forEach(d=>{const b=path.bounds({type:'MultiPolygon',coordinates:d.poly});d._bw=b[1][0]-b[0][0]});
+  lab.selectAll('text').data(DIST).join('text').attr('x',d=>proj([d.lng,d.lat])[0]).attr('y',d=>proj([d.lng,d.lat])[1]).text(d=>d.name).attr('text-anchor','middle').attr('fill','var(--ink)').attr('font-weight',600).attr('paint-order','stroke').attr('stroke',land);
+  const pin=g.append('g').style('pointer-events','none');
+  const sel=g.append('path').attr('class','sel').attr('fill','none').attr('stroke','var(--ink)').attr('stroke-width',2.5).attr('vector-effect','non-scaling-stroke').style('pointer-events','none');
+  const onZoom=t=>{g.attr('transform',t);UI.mapT=t;MAPZ&&MAPZ.rezoom();lab.selectAll('text').attr('font-size',11.5/t.k).attr('stroke-width',3/t.k).style('display',d=>d._bw*t.k>d.name.length*6.5?null:'none');dots.selectAll('circle').attr('cx',o=>o.x+o.dx*12/t.k).attr('cy',o=>o.y+o.dy*12/t.k).attr('r',3.2/t.k).attr('stroke-width',1/t.k)};
+  const zoom=d3.zoom().scaleExtent([1,48]).translateExtent([[0,0],[W,H]]).on('zoom',e=>onZoom(e.transform));
+  svg.call(zoom).on('dblclick.zoom',null);
+  const rezoom=()=>{const t=UI.mapT||d3.zoomIdentity;pin.select('.pin-dot').attr('r',6/t.k).attr('stroke-width',2/t.k);pin.select('.pin-halo').attr('r',16/t.k);pin.select('.pin-lab').attr('dy',-12/t.k).attr('text-anchor','middle').attr('font-size',13/t.k).attr('stroke-width',3.5/t.k)};
+  MAPZ={svg,zoom,proj,path,W,H,sel,pin,rezoom};
+  svg.call(zoom.transform,UI.mapT||d3.zoomIdentity);onZoom(UI.mapT||d3.zoomIdentity);
+  highlight(UI.mapSel);drawPin();
+  if(UI.mapGo){const v=UI.mapGo;UI.mapGo=null;setTimeout(()=>goView(v),60)}else if(!UI.mapT){const t0=d3.zoomIdentity;const b=VIEWS_BOX.pen,[[x0,y0],[x1,y1]]=[proj([b[0][0],b[1][1]]),proj([b[1][0],b[0][1]])],k=.85/Math.max((x1-x0)/W,(y1-y0)/H);const t=t0.translate(W/2,H/2).scale(k).translate(-(x0+x1)/2,-(y0+y1)/2);svg.call(zoom.transform,t)}
+}
+function highlight(id){if(!MAPZ)return;const d=dById(id);MAPZ.sel.attr('d',d?MAPZ.path({type:'MultiPolygon',coordinates:d.poly}):null)}
+function zoomToBounds([[x0,y0],[x1,y1]]){const{W,H,svg,zoom}=MAPZ,k=Math.max(1,Math.min(48,.85/Math.max((x1-x0)/W,(y1-y0)/H)));
+  svg.transition().duration(650).call(zoom.transform,d3.zoomIdentity.translate(W/2,H/2).scale(k).translate(-(x0+x1)/2,-(y0+y1)/2))}
+function goView(v){if(!MAPZ)return;if(v==='place'&&UI.place){const [x,y]=MAPZ.proj([UI.place.lng,UI.place.lat]),k=UI.place.kind==='district'?0:36;if(k){MAPZ.svg.transition().duration(700).call(MAPZ.zoom.transform,d3.zoomIdentity.translate(MAPZ.W/2,MAPZ.H/2).scale(k).translate(-x,-y));return}v=DIST[UI.place.d].id}const d=dById(v);
+  if(d){zoomToBounds(MAPZ.path.bounds({type:'MultiPolygon',coordinates:d.poly}).map(([x,y],i)=>i?[x+6,y+6]:[x-6,y-6]));return}
+  if(v==='all'){MAPZ.svg.transition().duration(650).call(MAPZ.zoom.transform,d3.zoomIdentity);return}
+  const b=VIEWS_BOX[v];if(b)zoomToBounds([MAPZ.proj([b[0][0],b[1][1]]),MAPZ.proj([b[1][0],b[0][1]])])}
+function selectDistrict(id,zoomIn){UI.mapSel=id;const side=document.getElementById('mapside');if(side)side.innerHTML=sidePanel(id);highlight(id);if(zoomIn)goView(id)}
+function vMap(){
+  const L=UI.mapLayer,p=prof(me()),home=p?.district;
+  if(!UI.mapSel||!dById(UI.mapSel))UI.mapSel=home||districtOfCity(curLoc())?.id;
+  const q=UI.distQ.toLowerCase(),rows=DIST.map(d=>({d,z:dZone(d)})).filter(r=>(!q||r.d.name.toLowerCase().includes(q)||r.d.state.toLowerCase().includes(q))&&(!UI.distState||r.d.state===UI.distState)).sort((a,b)=>b.z.combined-a.z.combined||b.z.f.score-a.z.f.score||b.z.a-a.z.a);
+  const states=[...new Set(DIST.map(d=>d.state))].sort();
+  AFTER.push(drawMap);
+  return`<div class="card"><div class="row between"><div class="tabs">${[['combined','Overall danger'],['air','Air quality'],['flood','Flood risk'],['comm','Community check-ins']].map(([k,l])=>`<button class="${L===k?'on':''}" data-act="maplayer" data-v="${k}">${l}</button>`).join('')}</div>
+   <div class="legend">${ZONES.map((zz,i)=>`<span><span class="dot" style="background:${zz.c}"></span> ${['Green: good','Yellow: moderate','Orange: dangerous','Red: highly dangerous'][i]}</span>`).join('')}${L==='comm'?'<span><span class="dot" style="background:#c3cdd0"></span> Grey: no reports</span>':''}</div></div>
+   <div class="row" style="margin-top:12px">${placeSearch()}${GEO_OK?'<button class="btn ghost sm" data-act="myloc">Use my location</button>':''}<div class="tabs">${[['all','All Malaysia'],['pen','Peninsular'],['east','Sabah and Sarawak'],['kv','Klang Valley']].map(([k,l])=>`<button data-act="mapview" data-v="${k}">${l}</button>`).join('')}${home?`<button data-act="mapview" data-v="${home}">My district</button>`:''}</div></div>
+   <div class="map-wrap" style="margin-top:12px"><div><div class="mapbox" id="mapbox"><svg role="img" aria-label="District risk map of Malaysia"></svg><div class="mapzoom"><button data-act="mapzoom" data-v="in" aria-label="Zoom in">+</button><button data-act="mapzoom" data-v="out" aria-label="Zoom out">−</button></div><div class="tip" hidden></div></div>
+    <p class="small muted" style="margin:6px 0 0">Scroll or pinch to zoom, drag to move, tap a district for details. Names appear as you zoom in. ${L==='combined'?'Overall danger is the worst of air quality, flood risk and today’s check-ins.':''}</p></div>
+   <div id="mapside" class="loc" style="gap:14px;align-content:start">${sidePanel(UI.mapSel)}</div></div></div>
+  <div class="card"><div class="row between"><h3 style="margin:0">${DIST.length} districts, most dangerous first</h3><div class="row"><input type="search" placeholder="Find a district" value="${esc(UI.distQ)}" data-inp="distq" style="max-width:240px" aria-label="Find a district"><select data-chg="diststate" style="width:auto" aria-label="State"><option value="">All states</option>${states.map(st=>`<option ${UI.distState===st?'selected':''}>${esc(st)}</option>`).join('')}</select></div></div>
+   <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>District</th><th>Overall</th><th>Air quality</th><th>Flood risk today</th><th class="n">Rain next 24 h</th></tr></thead><tbody>
+   ${rows.slice(0,UI.distAll?999:20).map(({d,z})=>`<tr><td><a href="#map" data-act="distpick" data-v="${d.id}">${esc(d.name)}</a><div class="small muted">${esc(d.state)}</div></td><td>${zPill(z.combined)}</td><td>${catPill(z.a)}</td><td>${zPill(z.flood,FLOOD[z.flood])}</td><td class="n">${Math.round(z.f.next)} mm</td></tr>`).join('')||'<tr><td colspan="5" class="muted">No districts match.</td></tr>'}</tbody></table></div>
+   ${rows.length>20&&!UI.distAll?`<button class="btn ghost sm" data-act="distall" style="margin-top:10px">Show all ${rows.length}</button>`:''}</div>
+  <p class="small muted" style="margin:0">Air quality is CAMS model data on a grid of about 45 km, so neighbouring districts often share a value. River discharge is GloFAS on a grid of about 5 km. District boundaries: geoBoundaries (CC BY 3.0, from citypopulation.de); Putrajaya is shown within its surrounding district.</p>`;
+}
+
+/* ============ admin views ============ */
+function vAdminReports(){
+  const all=reports(UI.repCity||null,true),vis=all.filter(x=>!x.hidden),cnt=ZONES.map((_,i)=>vis.filter(x=>x.level===i).length);
+  return`<div class="g4"><div class="card kpi"><div class="small muted">Check-ins today</div><div class="v">${all.length}</div><div class="small">${all.filter(x=>!x.sample).length} from registered users</div></div>
+   <div class="card kpi"><div class="small muted">Hidden by admin</div><div class="v">${all.length-vis.length}</div></div>
+   <div class="card kpi"><div class="small muted">Reporting flooding</div><div class="v">${vis.filter(x=>x.flood>=2).length}</div><div class="small">roads or homes</div></div>
+   <div class="card kpi"><div class="small muted">Highly dangerous</div><div class="v">${cnt[3]}</div><div class="small">red reports</div></div></div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Today's check-ins</h3><select data-chg="repcity" style="width:auto;min-width:200px" aria-label="Filter by city"><option value="">All cities</option>${CITIES.map(c=>`<option value="${c.id}" ${UI.repCity===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+   ${vis.length?`<div class="dist" style="margin:14px 0">${cnt.map((n,i)=>n?`<div style="width:${n/vis.length*100}%;background:${ZONES[i].c}" title="${ZONES[i].name}"></div>`:'').join('')}</div>`:''}
+   <div class="scroll"><table class="stack"><thead><tr><th>Time</th><th>User</th><th>Location</th><th>Answers</th><th>Colour</th><th>Status</th><th></th></tr></thead><tbody>
+   ${all.map(x=>`<tr style="${x.hidden?'opacity:.55':''}"><td style="white-space:nowrap">${fmtH(x.time)}</td><td>${esc(x.name)}${x.sample?' <span class="small muted">(sample)</span>':''}</td><td>${esc(city(x.loc).name)}${x.area?`<div class="small muted">${esc(x.area)}</div>`:''}</td><td class="small">${esc(ansText(x))}</td><td>${zPill(x.level)}</td><td>${x.hidden?'<span class="pill st-avoid">Hidden</span>':'<span class="pill st-go">On map</span>'}</td><td><button class="btn ghost sm" data-act="rephide" data-v="${esc(x.id)}">${x.hidden?'Show':'Hide'}</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">No check-ins yet.</td></tr>'}</tbody></table></div>
+   <p class="small muted">Hide a report that looks false or abusive; hidden reports leave the map and no longer raise flood risk.</p></div>`;
+}
+function vAdminOverview(){
+  const users=S.users.filter(u=>u.role==='user'),fb=S.feedback,sat=fb.length?fb.filter(f=>f.rating).length/fb.length*100:0,md=S.models.find(m=>m.active);
+  const byCity=CITIES.map(c=>({c,a:nowAqi(c.id)})).sort((a,b)=>b.a-a.a);
+  const views=Object.entries(S.views).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  const rs=reports(),danger=CITIES.filter(c=>zoneOf(c.id).combined>=2);
+  return`<div class="g4" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+   <div class="card kpi"><div class="small muted">Check-ins today</div><div class="v">${rs.length}</div><div class="small">${danger.length} areas orange or red</div></div>
+   <div class="card kpi"><div class="small muted">Registered users</div><div class="v">${users.length}</div><div class="small">${users.filter(u=>u.status==='active').length} active</div></div>
+   <div class="card kpi"><div class="small muted">Active alerts</div><div class="v">${S.alerts.filter(a=>a.active).length}</div><div class="small">${S.notifs.length} notifications sent</div></div>
+   <div class="card kpi"><div class="small muted">Recommendation satisfaction</div><div class="v">${sat.toFixed(0)}%</div><div class="small">${fb.length} ratings</div></div>
+   <div class="card kpi"><div class="small muted">Model error (MAE)</div><div class="v">±${md.maeAqi.toFixed(1)}</div><div class="small">AQI points · v${md.version}</div></div></div>
+  <div class="g2"><div class="card"><h3>AQI by city right now</h3>${byCity.map(({c,a})=>`<div class="hbar"><span>${esc(c.name)}</span><div class="b" style="width:${Math.min(100,a/200*100)}%;background:${cat(a).c}"></div><b class="n">${a}</b></div>`).join('')}</div>
+   <div class="card"><h3>Recent feedback</h3>${fb.length?`<div class="scroll"><table class="stack"><thead><tr><th>User</th><th>Activity</th><th>Rating</th><th>Comment</th></tr></thead><tbody>${fb.slice().sort((a,b)=>b.time-a.time).slice(0,8).map(f=>`<tr><td>${esc(S.users.find(u=>u.id===f.uid)?.name||'—')}</td><td>${esc(act(f.act)?.name)}<div class="small muted">${esc(city(f.loc).name)}</div></td><td>${f.rating?'<span class="pill st-go">Helpful</span>':'<span class="pill st-avoid">Not helpful</span>'}</td><td>${esc(f.comment)||'<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No feedback yet.</div>'}</div></div>
+  <div class="g2"><div class="card"><h3>Most-used screens</h3>${views.length?views.map(([k,n])=>`<div class="hbar"><span>${esc(TITLES[k]||k)}</span><div class="b" style="width:${n/views[0][1]*100}%;background:var(--pri)"></div><b class="n">${n}</b></div>`).join(''):'<div class="empty">No usage recorded yet.</div>'}</div>
+   <div class="card"><div class="row between"><h3 style="margin:0">Activity log</h3><button class="btn danger sm" data-act="reset">Reset demo data</button></div>
+   ${S.log.length?`<div class="scroll" style="max-height:330px;overflow:auto;margin-top:8px"><table><tbody>${S.log.slice(0,40).map(l=>`<tr><td class="small muted" style="white-space:nowrap">${fmtFull(l.time)}</td><td class="small"><b>${esc(l.who)}</b> ${esc(l.what)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty" style="margin-top:10px">Nothing logged yet.</div>'}</div></div>
+  <p class="small muted" style="margin:0">Feedback and accounts include sample demo records.</p>`;
+}
+function vAdminSources(){
+  return`<div class="card"><h3>Connected data feeds</h3><div class="scroll"><table class="stack"><thead><tr><th>Source</th><th>Type</th><th>Endpoint</th><th class="n">Interval</th><th class="n">Records</th><th>Last sync</th><th>Status</th><th></th></tr></thead><tbody>
+  ${S.sources.map(s=>`<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.type)}</td><td class="small"><code>${esc(s.endpoint)}</code></td><td class="n">${s.interval} min</td><td class="n">${s.records.toLocaleString()}</td><td style="white-space:nowrap">${fmtFull(s.last)}</td>
+   <td>${s.active?'<span class="pill st-go">Active</span>':'<span class="pill st-avoid">Paused</span>'}</td>
+   <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="sync" data-v="${s.id}" ${s.active?'':'disabled'}>Sync now</button><button class="btn ghost sm" data-act="srctog" data-v="${s.id}">${s.active?'Pause':'Activate'}</button></div></td></tr>`).join('')}</tbody></table></div>
+  <p class="small muted">These are the real Open-Meteo endpoints the update job reads; the page itself shows the data from the last run. Pausing the air-quality feed shows a notice on users' dashboards.</p></div>
+  <div class="card"><h3>Data pipeline</h3><div class="g4">${[['1. Collect','Hourly pollutants (CAMS), weather and rain for '+CITIES.length+' cities, daily river discharge (GloFAS), plus users\' check-ins'],['2. Clean','Range checks, gap filling, PM2.5 converted to US AQI, false check-ins hidden by admin'],['3. Predict','AI model forecasts AQI for 72 hours; flood model scores risk for 3 days'],['4. Recommend','Rules turn forecasts into daily-routine advice, alerts and the risk map']].map(([t,d])=>`<div class="tile"><b>${t}</b><div class="small muted" style="margin-top:4px">${d}</div></div>`).join('')}</div></div>`;
+}
+function vAdminModel(){
+  const md=S.models.find(m=>m.active),s=DATA[UI.btCity],act=[],pred=[];
+  for(let j=HIST-72;j<HIST;j++){act.push({t:s.time[j],v:aqi(s.pm[j])});pred.push({t:s.time[j],v:aqi(dot(MODEL.w,feat(s,s.pm,j)))})}
+  AFTER.push(()=>lineChart('btChart',{series:[{pts:act,color:'var(--muted)',w:2},{pts:pred,color:'var(--pri)'}],tipOf:0,tip:(p,k)=>`<b>${fmtD(p.t)} ${fmtH(p.t)}</b><br>Actual AQI ${p.v}<br>Predicted ${pred[k].v}`}));
+  return`<div class="g4">
+   <div class="card kpi"><div class="small muted">Active version</div><div class="v">v${md.version}</div><div class="small">Trained ${fmtFull(md.trainedAt)}</div></div>
+   <div class="card kpi"><div class="small muted">Mean absolute error</div><div class="v">${md.mae.toFixed(2)}</div><div class="small">µg/m³ PM2.5 · ±${md.maeAqi.toFixed(1)} AQI</div></div>
+   <div class="card kpi"><div class="small muted">RMSE</div><div class="v">${md.rmse.toFixed(2)}</div><div class="small">µg/m³ on held-out data</div></div>
+   <div class="card kpi"><div class="small muted">R² score</div><div class="v">${md.r2.toFixed(3)}</div><div class="small">${md.nTrain.toLocaleString()} train / ${md.nTest.toLocaleString()} test rows</div></div></div>
+  <div class="g2"><div class="card"><h3>Retrain the model</h3><form data-form="retrain" class="loc" style="gap:14px">
+    <label class="f">Algorithm<select disabled><option>Ridge linear regression (autoregressive)</option></select></label>
+    <label class="f">Training window<select name="days">${[7,14,30].map(d=>`<option value="${d}" ${md.days===d?'selected':''}>Last ${d} days</option>`).join('')}</select></label>
+    <p class="small muted" style="margin:0">Uses all ${CITIES.length} cities (real CAMS PM2.5 and weather). Kuala Lumpur, Petaling Jaya, Shah Alam and Klang share one CAMS grid cell of about 45 km, so their readings are identical. The newest 20% of the window is held out for testing. The forecast runs 72 hours ahead, one hour at a time, using the weather forecast feed.</p>
+    <button class="btn" type="submit" id="retrainBtn">Retrain and activate</button></form></div>
+   <div class="card"><h3>Learned coefficients</h3><div class="scroll"><table><thead><tr><th>Feature</th><th class="n">Weight</th><th>Effect on PM2.5</th></tr></thead><tbody>${FEATS.map((f,i)=>`<tr><td>${f}</td><td class="n">${MODEL.w[i].toFixed(3)}</td><td class="small">${i===0?'Baseline':MODEL.w[i]>0?'Raises':'Lowers'}</td></tr>`).join('')}</tbody></table></div></div></div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Backtest: predicted vs actual (last 72 h)</h3><select data-chg="btcity" style="width:auto;min-width:170px" aria-label="Backtest city">${CITIES.map(c=>`<option value="${c.id}" ${UI.btCity===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>
+   <div class="row small muted" style="margin:8px 0;gap:18px"><span><span class="dot" style="background:var(--muted)"></span> Actual</span><span><span class="dot" style="background:var(--pri)"></span> One-hour-ahead prediction</span></div>${fig('btChart','short')}</div>
+  <div class="card"><h3>Flood risk model</h3><p class="small muted" style="margin-top:0">A transparent scoring model built on real data: each city's nearest river (GloFAS v4, about 5 km grid) is compared with its own daily flow since 1995, the rain forecast adds to it, and residents' reports confirm flooding on the ground. Level thresholds are set in Rules and thresholds.</p>
+   <div class="scroll"><table class="stack"><thead><tr><th>Area</th><th class="n">River discharge today (m³/s)</th><th class="n">95th percentile (m³/s)</th><th class="n">Higher than % of days</th><th class="n">Rain next 24 h (mm)</th><th class="n">Report boost</th><th class="n">Score</th><th>Level today</th></tr></thead><tbody>
+   ${CITIES.map(c=>({c,f:floodScore(c.id,0)})).sort((a,b)=>b.f.score-a.f.score).map(({c,f})=>`<tr><td>${esc(c.name)}</td><td class="n">${Math.round(f.q).toLocaleString()}</td><td class="n">${Math.round(DATA[c.id].river.p95).toLocaleString()}</td><td class="n">${Math.round(f.pct)}%</td><td class="n">${Math.round(f.next)}</td><td class="n">+${f.boost}</td><td class="n"><b>${f.score}</b></td><td>${zPill(f.level,FLOOD[f.level])}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="card"><h3>Version history</h3><div class="scroll"><table class="stack"><thead><tr><th>Version</th><th>Trained</th><th>By</th><th class="n">Window</th><th class="n">MAE (µg/m³)</th><th class="n">R²</th><th>Status</th></tr></thead><tbody>
+   ${S.models.slice().reverse().map(m=>`<tr><td><b>v${m.version}</b></td><td style="white-space:nowrap">${fmtFull(m.trainedAt)}</td><td>${esc(m.by)}</td><td class="n">${m.days} days</td><td class="n">${m.mae.toFixed(2)}</td><td class="n">${m.r2.toFixed(3)}</td><td>${m.active?'<span class="pill st-go">Active</span>':`<button class="btn ghost sm" data-act="activate" data-v="${m.version}">Activate</button>`}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+function vAdminRules(){
+  return`<form data-form="rules" class="card"><div class="row between"><h3 style="margin:0">Activity thresholds by health group and intensity</h3><button class="btn" type="submit">Save all</button></div>
+   <p class="small muted">An activity is <b>Go</b> when AQI ≤ the go limit, <b>Caution</b> up to the caution limit, and <b>Avoid</b> above it. Children's outdoor play always uses sensitive-group limits.</p>
+   <div class="scroll"><table class="stack"><thead><tr><th>Health group</th><th>Intensity</th><th>Go if AQI ≤</th><th>Caution if AQI ≤</th><th>Caution advice shown to users</th></tr></thead><tbody>
+   ${S.rules.map(r=>`<tr><td><b>${r.group}</b></td><td>${r.int}</td><td><input type="number" name="go${r.id}" value="${r.go}" min="0" max="500" style="max-width:110px"></td><td><input type="number" name="ca${r.id}" value="${r.caution}" min="0" max="500" style="max-width:110px"></td><td><input type="text" name="ad${r.id}" value="${esc(r.advice)}"></td></tr>`).join('')}</tbody></table></div>
+   <h3 style="margin-top:22px">Activities</h3><div class="scroll"><table class="stack"><thead><tr><th>Activity</th><th>Setting</th><th>Intensity</th></tr></thead><tbody>
+   ${ACTS.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.indoor?'Indoor (always allowed)':a.vent?'Ventilation (AQI ≤ 100)':'Outdoor'}</td><td>${a.indoor||a.vent?'<span class="muted">—</span>':`<select name="in_${a.id}" style="max-width:160px">${['High','Moderate','Low'].map(x=>`<option ${intOf(a)===x?'selected':''}>${x}</option>`).join('')}</select>`}</td></tr>`).join('')}</tbody></table></div>
+   <h3 style="margin-top:22px">Flood risk levels</h3><p class="small muted">The flood model gives each area a score from 0 to 100. Set where each level starts; users' alerts, advice and the map follow these levels.</p>
+   <div class="scroll"><table><thead><tr><th>Level</th><th>Map colour</th><th>Starts at score</th></tr></thead><tbody>
+   <tr><td>Low</td><td>${zPill(0)}</td><td>0</td></tr>${[1,2,3].map(i=>`<tr><td>${FLOOD[i]}</td><td>${zPill(i)}</td><td><input type="number" name="ft${i}" value="${S.floodT[i-1]}" min="1" max="100" style="max-width:110px"></td></tr>`).join('')}</tbody></table></div>
+   <div class="err" id="ruleErr"></div></form>`;
+}
+function vAdminUsers(){
+  const q=UI.userQ.toLowerCase(),list=S.users.filter(u=>!q||u.name.toLowerCase().includes(q)||u.email.toLowerCase().includes(q));
+  return`<div class="card"><div class="row between"><input type="search" placeholder="Search name or email" value="${esc(UI.userQ)}" data-inp="userq" style="max-width:320px" aria-label="Search users"><span class="small muted">${S.users.length} accounts</span></div>
+  <div class="scroll" style="margin-top:12px"><table class="stack"><thead><tr><th>Name</th><th>Email</th><th>Health group</th><th>Role</th><th class="n">Alerts</th><th>Joined</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.map(u=>`<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${u.role==='admin'?'<span class="muted">—</span>':groupOf(S.profiles[u.id])}</td>
+   <td><select data-chg="urole" data-v="${u.id}" style="max-width:130px" ${u.id===S.session?'disabled':''}><option value="user" ${u.role==='user'?'selected':''}>User</option><option value="admin" ${u.role==='admin'?'selected':''}>Admin</option></select></td>
+   <td class="n">${S.alerts.filter(a=>a.uid===u.id).length}</td><td style="white-space:nowrap">${fmtD(u.created)}</td>
+   <td>${u.status==='active'?'<span class="pill st-go">Active</span>':'<span class="pill st-avoid">Deactivated</span>'}</td>
+   <td>${u.id===S.session?'<span class="small muted">You</span>':`<button class="btn ghost sm" data-act="utog" data-v="${u.id}">${u.status==='active'?'Deactivate':'Reactivate'}</button>`}</td></tr>`).join('')||'<tr><td colspan="8" class="muted">No users match.</td></tr>'}</tbody></table></div></div>`;
+}
+
+/* ============ database design ============ */
+const SCHEMA=[
+ ['DataSource',[['source_id','PK'],['name',''],['type',''],['endpoint',''],['interval_min',''],['status',''],['last_sync','']]],
+ ['AirQualityReading',[['reading_id','PK'],['location_id','FK'],['source_id','FK'],['timestamp',''],['pm25',''],['pm10',''],['o3',''],['no2',''],['co',''],['so2',''],['aqi','']]],
+ ['Location',[['location_id','PK'],['name',''],['state',''],['latitude',''],['longitude',''],['river_p95_m3s','']]],
+ ['WeatherData',[['weather_id','PK'],['location_id','FK'],['timestamp',''],['temperature',''],['humidity',''],['wind_speed',''],['rainfall',''],['is_forecast','']]],
+ ['PredictionModel',[['model_id','PK'],['version',''],['algorithm',''],['window_days',''],['trained_at',''],['mae',''],['rmse',''],['r2',''],['is_active','']]],
+ ['SavedLocation',[['user_id','PK,FK'],['location_id','PK,FK'],['saved_at','']]],
+ ['User',[['user_id','PK'],['full_name',''],['email',''],['password_hash',''],['role',''],['status',''],['created_at','']]],
+ ['HealthProfile',[['profile_id','PK'],['user_id','FK'],['age_group',''],['conditions',''],['has_children',''],['preferred_activities',''],['home_location_id','FK'],['home_district_id','FK'],['notify_channel','']]],
+ ['Alert',[['alert_id','PK'],['user_id','FK'],['location_id','FK'],['alert_type',''],['threshold',''],['trigger_mode',''],['is_active','']]],
+ ['Prediction',[['prediction_id','PK'],['model_id','FK'],['location_id','FK'],['target_time',''],['pred_pm25',''],['pred_aqi',''],['lower_aqi',''],['upper_aqi','']]],
+ ['Activity',[['activity_id','PK'],['name',''],['intensity',''],['setting','']]],
+ ['Recommendation',[['rec_id','PK'],['user_id','FK'],['activity_id','FK'],['location_id','FK'],['status',''],['best_window',''],['created_at','']]],
+ ['Feedback',[['feedback_id','PK'],['rec_id','FK'],['user_id','FK'],['rating',''],['comment',''],['created_at','']]],
+ ['Notification',[['notification_id','PK'],['alert_id','FK'],['user_id','FK'],['message',''],['channel',''],['created_at',''],['is_read','']]],
+ ['RecommendationRule',[['rule_id','PK'],['health_group',''],['intensity',''],['go_max_aqi',''],['caution_max_aqi',''],['advice','']]],
+ ['District',[['district_id','PK'],['name',''],['state',''],['centroid_lat',''],['centroid_lng',''],['boundary',''],['river_p95_m3s','']]],
+ ['CheckIn',[['checkin_id','PK'],['user_id','FK'],['location_id','FK'],['area',''],['air_look',''],['smoke_smell',''],['rain_now',''],['flooding',''],['breathing',''],['danger_level',''],['is_hidden',''],['created_at','']]],
+ ['FloodRisk',[['flood_id','PK'],['location_id','FK'],['forecast_date',''],['river_discharge_m3s',''],['river_percentile',''],['rain_next24_mm',''],['report_boost',''],['score',''],['level','']]]];
+const RELS=[['AirQualityReading','DataSource'],['AirQualityReading','Location'],['WeatherData','Location'],['Prediction','PredictionModel'],['Prediction','Location'],['SavedLocation','User'],['SavedLocation','Location'],['HealthProfile','User'],['Alert','User'],['Alert','Location'],['Notification','Alert'],['Notification','User'],['Recommendation','User'],['Recommendation','Activity'],['Feedback','Recommendation'],['Feedback','User'],['HealthProfile','Location'],['Recommendation','Location'],['CheckIn','User'],['CheckIn','Location'],['FloodRisk','Location'],['HealthProfile','District']];
+function erd(){
+  const BW=200,GX=40,RH=18,HD=28,pos={};let y=20,svg='';
+  for(let r=0;r<Math.ceil(SCHEMA.length/5);r++){const row=SCHEMA.slice(r*5,r*5+5),h=Math.max(...row.map(t=>HD+t[1].length*RH+8));
+    row.forEach((t,i)=>{pos[t[0]]={x:20+i*(BW+GX),y,w:BW,h:HD+t[1].length*RH+8}});y+=h+46}
+  const H=y-26;
+  const edge=(b,dx,dy)=>{const cx=b.x+b.w/2,cy=b.y+b.h/2,t=Math.min(b.w/2/Math.abs(dx||1e-9),b.h/2/Math.abs(dy||1e-9));return[cx+dx*t,cy+dy*t]};
+  for(const[a,b]of RELS){const A=pos[a],B=pos[b],dx=(B.x+B.w/2)-(A.x+A.w/2),dy=(B.y+B.h/2)-(A.y+A.h/2);
+    const[x1,y1]=edge(A,dx,dy),[x2,y2]=edge(B,-dx,-dy),L=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/L,uy=(y2-y1)/L;
+    svg+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--pri)" stroke-width="1.5" opacity=".7"/>
+    <text x="${x1+ux*14-uy*8}" y="${y1+uy*14+ux*8+4}" text-anchor="middle" style="font-weight:700;fill:var(--pri)">N</text><text x="${x2-ux*14-uy*8}" y="${y2-uy*14+ux*8+4}" text-anchor="middle" style="font-weight:700;fill:var(--pri)">1</text>`}
+  for(const[n,f]of SCHEMA){const p=pos[n];
+    svg+=`<g><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="8" fill="var(--card)" stroke="var(--line)"/><path d="M${p.x} ${p.y+HD}V${p.y+8}a8 8 0 0 1 8-8h${p.w-16}a8 8 0 0 1 8 8V${p.y+HD}z" fill="#0c3a40"/><text class="hd" x="${p.x+10}" y="${p.y+19}">${n}</text>
+    ${f.map((c,i)=>`<text x="${p.x+10}" y="${p.y+HD+16+i*RH}">${c[1]?`<tspan style="font-weight:700;fill:${c[1].includes('PK')?'#b7791f':'var(--pri)'}">${c[1]} </tspan>`:''}${c[0]}</text>`).join('')}</g>`}
+  return`<svg class="erd" viewBox="0 0 1200 ${H}" style="width:100%;height:auto" role="img" aria-label="Entity relationship diagram">${svg}</svg>`;
+}
+function dbRows(t){
+  const cid=UI.btCity,s=DATA[cid];
+  switch(t){
+  case'User':return S.users.map(u=>[u.id,u.name,u.email,'(hashed)',u.role,u.status,fmtD(u.created)]);
+  case'HealthProfile':return Object.entries(S.profiles).map(([id,p],i)=>[i+1,id,p.age,(p.cond||[]).join(', ')||'none',p.kids?'yes':'no',(p.acts||[]).join(', '),p.home,p.district||'',p.notify]);
+  case'District':return DIST.slice(0,15).map(d=>[d.id,d.name,d.state,d.lat,d.lng,`${d.poly.length} polygon(s)`,Math.round(d.river.p95)]);
+  case'Location':return CITIES.map(c=>[c.id,c.name,c.state,c.lat,c.lng,Math.round(DATA[c.id].river.p95)]);
+  case'SavedLocation':return Object.entries(S.saved).flatMap(([u,l])=>l.map(x=>[u,x,'—']));
+  case'DataSource':return S.sources.map(x=>[x.id,x.name,x.type,x.endpoint,x.interval,x.active?'active':'paused',fmtFull(x.last)]);
+  case'AirQualityReading':return Array.from({length:12},(_,i)=>{const j=HIST-1-i,P=pollutants(cid,j);return[`${cid}-${j}`,cid,1,fmtFull(s.time[j]),P.pm25.toFixed(1),P.pm10.toFixed(1),P.o3.toFixed(0),P.no2.toFixed(0),P.co.toFixed(2),P.so2.toFixed(1),aqi(P.pm25)]});
+  case'WeatherData':return Array.from({length:12},(_,i)=>{const j=HIST-6+i;return[`${cid}-w${j}`,cid,fmtFull(s.time[j]),s.temp[j],s.hum[j],s.wind[j],s.rain[j],j>=HIST?'yes':'no']});
+  case'PredictionModel':return S.models.map(m=>[m.version,'v'+m.version,'Ridge regression',m.days,fmtFull(m.trainedAt),m.mae.toFixed(2),m.rmse.toFixed(2),m.r2.toFixed(3),m.active?'yes':'no']);
+  case'Prediction':return forecast(cid).slice(0,12).map((f,i)=>[i+1,S.models.find(m=>m.active).version,cid,fmtFull(f.time),f.pm.toFixed(1),f.aqi,f.lo,f.hi]);
+  case'Activity':return ACTS.map(a=>[a.id,a.name,intOf(a),a.indoor?'indoor':a.vent?'ventilation':'outdoor']);
+  case'Recommendation':return S.recs.slice(0,15).map(r=>[r.id,r.uid,r.act,r.loc,r.status,r.window,fmtFull(r.time)]);
+  case'Feedback':return S.feedback.map(f=>[f.id,'—',f.uid,f.rating?'helpful':'not helpful',f.comment,fmtFull(f.time)]);
+  case'Notification':return S.notifs.slice(0,15).map(n=>[n.id,n.alert,n.uid,n.msg,n.channel,fmtFull(n.time),n.read?'yes':'no']);
+  case'Alert':return S.alerts.map(a=>[a.id,a.uid,a.loc,a.type||'air',a.type==='flood'?FLOOD[a.thr]:a.thr,a.mode,a.active?'yes':'no']);
+  case'CheckIn':return reports(null,true).slice(0,15).map(x=>[x.id,x.uid??'(sample)',x.loc,x.area,QS[0][2][x.air],x.smoke?'yes':'no',QS[2][2][x.rain],QS[3][2][x.flood],QS[4][2][x.breath],ZONES[x.level].name,x.hidden?'yes':'no',fmtFull(x.time)]);
+  case'FloodRisk':return CITIES.flatMap(c=>[0,1,2].map(d=>{const f=floodScore(c.id,d);return[`${c.id}-${d}`,c.id,f.date,Math.round(f.q),Math.round(f.pct),Math.round(f.next),f.boost,f.score,FLOOD[f.level]]})).slice(0,15);
+  case'RecommendationRule':return S.rules.map(r=>[r.id,r.group,r.int,r.go,r.caution,r.advice]);
+  }return[];
+}
+function vAdminDatabase(){
+  const t=SCHEMA.find(x=>x[0]===UI.dbTable),rows=dbRows(t[0]);
+  return`<div class="card"><div class="row between"><h3 style="margin:0">Entity relationship diagram</h3><span class="small muted">${SCHEMA.length} tables · ${RELS.length} relationships · N = many, 1 = one</span></div>
+   <div class="scroll" style="margin-top:12px">${erd()}</div></div>
+  <div class="card"><div class="row between"><h3 style="margin:0">Live table data</h3><div class="row"><select data-chg="dbt" style="width:auto;min-width:200px" aria-label="Table">${SCHEMA.map(x=>`<option ${x[0]===t[0]?'selected':''}>${x[0]}</option>`).join('')}</select>
+   ${['AirQualityReading','WeatherData','Prediction'].includes(t[0])?`<select data-chg="btcity" style="width:auto" aria-label="Station">${CITIES.map(c=>`<option value="${c.id}" ${UI.btCity===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}</div></div>
+   <div class="scroll" style="margin-top:12px"><table><thead><tr>${t[1].map(c=>`<th>${c[0]}${c[1]?` <span class="small" style="color:${c[1].includes('PK')?'#b7791f':'var(--pri)'}">${c[1]}</span>`:''}</th>`).join('')}</tr></thead>
+   <tbody>${rows.length?rows.map(r=>`<tr>${r.map(v=>`<td class="small">${esc(v)}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${t[1].length}" class="muted">No rows yet.</td></tr>`}</tbody></table></div>
+   <p class="small muted">Rows are read from the prototype's live state, so changes made in the app appear here.</p></div>`;
+}
+
+const VIEWS={checkin:vCheckin,map:vMap,'admin-reports':vAdminReports,dashboard:vDashboard,forecast:vForecast,activities:vActivities,locations:vLocations,trends:vTrends,alerts:vAlerts,profile:vProfile,'admin-overview':vAdminOverview,'admin-sources':vAdminSources,'admin-model':vAdminModel,'admin-rules':vAdminRules,'admin-users':vAdminUsers,'admin-database':vAdminDatabase};
+
+/* ============ render ============ */
+let lastView='';
+function render(){
+  ROs.forEach(r=>r.disconnect());ROs=[];AFTER=[];
+  const r=role();
+  if(!r){$('#app').innerHTML=vAuth();return}
+  let v=location.hash.slice(1);const allowed=NAV[r].map(n=>n[0]);
+  if(!allowed.includes(v)){v=allowed[0];history.replaceState(null,'','#'+v)}
+  if(v!==lastView){S.views[v]=(S.views[v]||0)+1;lastView=v;save()}
+  const keepY=window.scrollY,same=v===lastRendered;lastRendered=v;
+  $('#app').innerHTML=shell(r,v,VIEWS[v]());
+  AFTER.forEach(f=>f());
+  if(!same)window.scrollTo(0,0);else window.scrollTo(0,keepY);
+}
+let lastRendered='';
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),2800)}
+function modal(h){const m=$('#modal');m.innerHTML=`<div class="mbox" role="dialog" aria-modal="true">${h}</div>`;m.hidden=false;m.querySelector('textarea,input,button')?.focus()}
+const closeModal=()=>{$('#modal').hidden=true;$('#modal').innerHTML=''};
+function go(h){if(location.hash==='#'+h)render();else location.hash=h}
+
+/* ============ actions ============ */
+const A={
+  authtab:b=>{UI.authTab=b.dataset.v;UI.authErr='';render()},
+  demo:b=>{const f=$('form[data-form=login]');f.email.value=b.dataset.e;f.pw.value=b.dataset.p;f.requestSubmit()},
+  guest:()=>{S.session='guest';save();go('dashboard')},
+  signin:()=>{S.session=null;UI.authTab='login';save();history.replaceState(null,'','#');render()},
+  logout:()=>{log('signed out');S.session=null;S.selLoc=null;UI.authTab='login';save();history.replaceState(null,'','#');render()},
+  fcday:b=>{UI.fcDay=+b.dataset.v;render()},
+  actf:b=>{UI.actFilter=b.dataset.v;render()},
+  trdays:b=>{UI.trDays=+b.dataset.v;render()},
+  save:b=>{const u=me(),l=S.saved[u.id]=S.saved[u.id]||[],id=b.dataset.v;if(l.includes(id)){S.saved[u.id]=l.filter(x=>x!==id);toast(city(id).name+' removed from saved locations')}else{l.push(id);toast(city(id).name+' saved')}save();render()},
+  view:b=>{S.selLoc=b.dataset.v;save();go('dashboard')},
+  thr:b=>{$('form[data-form=alert]').thr.value=b.dataset.v},
+  check:()=>{checkAlerts(me().id,true);render()},
+  altog:b=>{const a=S.alerts.find(x=>x.id==b.dataset.v);a.active=!a.active;save();render()},
+  aldel:b=>{modal(`<h3>Delete this alert?</h3><p class="muted" style="margin:0">You will stop receiving notifications for it.</p><div class="row"><button class="btn danger" data-act="aldel2" data-v="${b.dataset.v}">Delete</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
+  aldel2:b=>{S.alerts=S.alerts.filter(x=>x.id!=b.dataset.v);save();closeModal();toast('Alert deleted');render()},
+  read:b=>{S.notifs.find(n=>n.id==b.dataset.v).read=true;save();render()},
+  readall:()=>{S.notifs.filter(n=>n.uid===me().id).forEach(n=>n.read=true);save();render()},
+  fb:b=>{const a=act(b.dataset.a),good=b.dataset.r==='1';modal(`<h3>${good?'Glad it helped':'Sorry it missed'}: ${esc(a.name)}</h3><label class="f">${good?'Anything to add? (optional)':'What was wrong? (optional)'}<textarea id="fbText" maxlength="300"></textarea></label><div class="row"><button class="btn" data-act="fbsend" data-a="${a.id}" data-r="${b.dataset.r}">Send feedback</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
+  fbsend:b=>{const u=me();S.feedback.push({id:nid(),uid:u.id,act:b.dataset.a,loc:curLoc(),rating:+b.dataset.r,comment:$('#fbText').value.trim(),time:Date.now()});log('rated a recommendation');save();closeModal();toast('Thanks, your feedback helps improve recommendations')},
+  mclose:closeModal,
+  mapcity:b=>{const d=districtOfCity(b.dataset.v);UI.mapSel=d?.id;UI.mapGo=d?.id;if(location.hash!=='#map')location.hash='map';else render()},
+  maplayer:b=>{UI.mapLayer=b.dataset.v;render()},
+  mapview:b=>goView(b.dataset.v),
+  pickplace:b=>{const r=SUGG[+b.dataset.v];if(r){document.querySelectorAll('.sugg').forEach(u=>u.hidden=true);pickPlace(r)}},
+  myloc:()=>useMyLocation(),
+  mapcity2:b=>{const pp=prof(me())?.place;UI.mapSel=b.dataset.v;if(pp){UI.place={...pp,d:DIST.findIndex(d=>d.id===b.dataset.v),kind:'place'};UI.mapGo='place'}else UI.mapGo=b.dataset.v;location.hash='map'},
+  mapzoom:b=>{if(MAPZ)MAPZ.svg.transition().duration(300).call(MAPZ.zoom.scaleBy,b.dataset.v==='in'?1.8:1/1.8)},
+  distpick:b=>{selectDistrict(b.dataset.v,true);document.getElementById('mapbox')?.scrollIntoView({behavior:'smooth',block:'center'})},
+  distall:()=>{UI.distAll=true;render()},
+  sethome:b=>{const p=S.profiles[me().id],pl=UI.place&&DIST[UI.place.d]?.id===b.dataset.v&&UI.place.kind!=='district'?UI.place:null;p.district=b.dataset.v;p.place=pl?{n:pl.n,lat:pl.lat,lng:pl.lng}:null;save();toast((pl?pl.n:dById(b.dataset.v).name)+' is now your area');selectDistrict(b.dataset.v)},
+  rephide:b=>{const id=b.dataset.v,h=S.hidden=S.hidden||[];const i=h.indexOf(id);if(i>=0){h.splice(i,1);log('restored a community report')}else{h.push(id);log('hid a community report')}save();render()},
+  sync:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);log('requested a refresh of '+s.name);save();toast('Refresh requested. Data is pulled by the AirWise update job; last run '+fmtFull(FETCHED));render()},
+  srctog:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);s.active=!s.active;log((s.active?'activated ':'paused ')+s.name);save();render()},
+  activate:b=>{const m=S.models.find(x=>x.version==b.dataset.v);S.models.forEach(x=>x.active=false);m.active=true;MODEL={w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,days:m.days,nTrain:m.nTrain,nTest:m.nTest};FC={};log('activated model v'+m.version);save();toast('Model v'+m.version+' is now active');render()},
+  utog:b=>{const u=S.users.find(x=>x.id==b.dataset.v);u.status=u.status==='active'?'inactive':'active';log((u.status==='active'?'reactivated ':'deactivated ')+u.name);save();render()},
+  reset:()=>{modal(`<h3>Reset all demo data?</h3><p class="muted" style="margin:0">Accounts, alerts, feedback, rules and model versions go back to their starting state.</p><div class="row"><button class="btn danger" data-act="reset2">Reset</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
+  reset2:()=>{try{localStorage.removeItem(KEY)}catch(e){}location.hash='';location.reload()}
+};
+const CHG={
+  loc:e=>{S.selLoc=e.value;save();render()},
+  trcmp:e=>{UI.trCmp=e.value;render()},
+  btcity:e=>{UI.btCity=e.value;render()},
+  dbt:e=>{UI.dbTable=e.value;render()},
+  repcity:e=>{UI.repCity=e.value;render()},
+  diststate:e=>{UI.distState=e.value;UI.distAll=false;render()},
+  altype:e=>{const f=e.form;f.querySelector('.thr-air').hidden=e.value!=='air';f.querySelector('.thr-flood').hidden=e.value!=='flood'},
+  urole:e=>{const u=S.users.find(x=>x.id==e.dataset.v);u.role=e.value;log(`changed ${u.name}'s role to ${e.value}`);save();toast('Role updated');render()}
+};
+const INP={psearch:e=>{loadPlaces().then(()=>showSugg(e));showSugg(e)},distq:e=>{UI.distQ=e.value;UI.distAll=false;rerenderKeep(e)},locq:e=>{UI.locQ=e.value;rerenderKeep(e)},userq:e=>{UI.userQ=e.value;rerenderKeep(e)}};
+function rerenderKeep(e){const k=e.dataset.inp,pos=e.selectionStart;render();const n=document.querySelector(`[data-inp=${k}]`);if(n){n.focus();n.setSelectionRange(pos,pos)}}
+const FORMS={
+  login:f=>{const e=f.email.value.trim().toLowerCase(),u=S.users.find(x=>x.email===e);
+    if(!e||!f.pw.value){UI.authErr='Enter your email and password.';return render()}
+    if(!u||u.pw!==f.pw.value){UI.authErr='Email or password is incorrect.';return render()}
+    if(u.status!=='active'){UI.authErr='This account has been deactivated. Contact the administrator.';return render()}
+    S.session=u.id;S.selLoc=null;UI.authErr='';log('signed in');
+    const n=u.role==='user'?checkAlerts(u.id):0;save();go(u.role==='admin'?'admin-overview':'dashboard');if(n)toast(`You have ${n} new alert${n>1?'s':''}`)},
+  register:f=>{const name=f.name.value.trim(),e=f.email.value.trim().toLowerCase(),pw=f.pw.value;
+    const err=!name?'Enter your name.':!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)?'Enter a valid email address.':S.users.some(u=>u.email===e)?'An account with this email already exists.':pw.length<6?'Password must be at least 6 characters.':pw!==f.pw2.value?'Passwords do not match.':'';
+    if(err){UI.authErr=err;return render()}
+    const id=nid();S.users.push({id,name,email:e,pw,role:'user',status:'active',created:Date.now()});
+    S.profiles[id]={age:'adult',cond:[],kids:false,acts:['walk'],home:'kl',notify:'inapp'};S.saved[id]=['kl'];
+    S.session=id;UI.authErr='';log('registered a new account');save();go('profile');toast('Account created. Tell us about your health so advice fits you.')},
+  profile:f=>{const u=me(),fd=new FormData(f);
+    if(f.pwnew.value){if(f.pwold.value!==u.pw)return toast('Current password is incorrect');if(f.pwnew.value.length<6)return toast('New password must be at least 6 characters');u.pw=f.pwnew.value}
+    u.name=f.name.value.trim()||u.name;
+    S.profiles[u.id]={age:fd.get('age')||'adult',cond:fd.getAll('cond'),kids:f.kids.checked,acts:fd.getAll('acts'),home:fd.get('home'),district:fd.get('district')||'',notify:fd.get('notify')};
+    const sv=S.saved[u.id]=S.saved[u.id]||[];if(!sv.includes(fd.get('home')))sv.push(fd.get('home'));
+    log('updated health profile');save();toast('Profile saved. You are in the '+groupOf(S.profiles[u.id])+' group.');render()},
+  checkin:f=>{const u=me(),fd=new FormData(f),x={loc:fd.get('loc'),area:String(fd.get('area')||'').trim().slice(0,40)};
+    for(const[k]of QS){const v=fd.get(k);if(v==null)return toast('Please answer every question');x[k]=+v}
+    S.checkins=S.checkins||[];const old=S.checkins.find(c=>c.uid===u.id&&dayKey(c.time)===dayKey(Date.now()));
+    if(old)Object.assign(old,x,{time:Date.now()});else S.checkins.push({id:nid(),uid:u.id,name:firstName(u.name),...x,dx:Math.random()*2-1,dy:Math.random()*2-1,time:Date.now()});
+    log(old?'updated a daily check-in':'submitted a daily check-in');save();toast(`Thanks! Your report (${ZONES[ciLevel(x)].name}) is now on the risk map`);render()},
+  alert:f=>{const type=f.type.value,thr=type==='flood'?+f.flv.value:+f.thr.value;if(type==='air'&&!(thr>=10&&thr<=500))return toast('Threshold must be between 10 and 500');
+    S.alerts.push({id:nid(),uid:me().id,type,loc:f.loc.value,thr,mode:f.mode.value,active:true});log('created an alert');save();toast('Alert added');checkAlerts(me().id);render()},
+  retrain:f=>{const days=+f.days.value,btn=$('#retrainBtn');btn.disabled=true;btn.textContent='Training on '+(days*24*CITIES.length).toLocaleString()+' hourly records…';
+    setTimeout(()=>{const m=trainModel(days),v=Math.max(...S.models.map(x=>x.version))+1;S.models.forEach(x=>x.active=false);
+      S.models.push({version:v,days,trainedAt:Date.now(),by:me().name,active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest});
+      MODEL=m;FC={};log(`retrained model (v${v}, ${days}-day window)`);save();toast(`Model v${v} trained · MAE ${m.mae.toFixed(2)} µg/m³ · R² ${m.r2.toFixed(3)}`);render()},900)},
+  rules:f=>{const errs=[];const nr=S.rules.map(r=>{const g=+f['go'+r.id].value,c=+f['ca'+r.id].value;if(!(g>=0&&c<=500&&g<c))errs.push(`${r.group} / ${r.int}: go limit must be below caution limit (0–500).`);return{...r,go:g,caution:c,advice:f['ad'+r.id].value.trim()||r.advice}});
+    const ft=[1,2,3].map(i=>+f['ft'+i].value);if(!(ft[0]>0&&ft[0]<ft[1]&&ft[1]<ft[2]&&ft[2]<=100))errs.push('Flood levels must start at increasing scores between 1 and 100.');
+    if(errs.length){$('#ruleErr').textContent=errs.join(' ');return}
+    S.floodT=ft;S.rules=nr;ACTS.forEach(a=>{const s=f['in_'+a.id];if(s)S.actInt[a.id]=s.value});log('updated recommendation rules and flood levels');save();toast('Saved. Advice, alerts and the map update immediately.');render()}
+};
+document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-inp=psearch]'))loadPlaces()});
+document.addEventListener('click',e=>{if(!e.target.closest('.psearch'))document.querySelectorAll('.sugg').forEach(u=>u.hidden=true);const b=e.target.closest('[data-act]');if(!b)return;e.preventDefault();A[b.dataset.act]?.(b)});
+document.addEventListener('change',e=>{const t=e.target.closest('[data-chg]');if(t)CHG[t.dataset.chg]?.(t)});
+document.addEventListener('input',e=>{const t=e.target.closest('[data-inp]');if(t)INP[t.dataset.inp]?.(t)});
+document.addEventListener('submit',e=>{const f=e.target.closest('form[data-form]');if(!f)return;e.preventDefault();FORMS[f.dataset.form]?.(f)});
+document.addEventListener('keydown',e=>{const ps=e.target.closest?.('[data-inp=psearch]');if(ps){const ul=ps.parentNode.querySelector('.sugg'),bs=[...ul.querySelectorAll('button')];if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!bs.length)return;SUGG_I=(SUGG_I+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length;bs.forEach((b,i)=>b.classList.toggle('on',i===SUGG_I));bs[SUGG_I].scrollIntoView({block:'nearest'})}else if(e.key==='Enter'){e.preventDefault();const r=SUGG[SUGG_I<0?0:SUGG_I];if(r){ul.hidden=true;pickPlace(r)}}else if(e.key==='Escape'){ul.hidden=true}return}if(e.key==='Escape'&&!$('#modal').hidden)closeModal();if((e.key==='Enter'||e.key===' ')&&e.target.matches('[tabindex][data-act]')){e.preventDefault();A[e.target.dataset.act]?.(e.target)}});
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
+window.addEventListener('hashchange',render);
+(async()=>{try{await loadData();bootModel();render();checkGeo()}catch(e){$('#app').innerHTML=`<div style="padding:40px;max-width:640px"><h2>Couldn’t load the air-quality data</h2><p>${esc(e.message)}</p><p class="muted">The page needs its data.json file. Open it from its published link, or serve the folder over http.</p></div>`;console.error(e)}})();
+}
+</script>
+</body>
+</html>
