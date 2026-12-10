@@ -1,13 +1,5 @@
 -- Row level security for Supabase.
---
--- Supabase serves every table in the public schema through its REST API using the
--- public "anon" key that ships in the web page. Row level security decides what that
--- key may do:
---   * Reference and environmental data (no personal information) can be read by anyone.
---   * Personal tables (users, profiles, alerts, check-ins, ...) get no policy, so they
---     are closed to the API. The SQL editor and the service-role key still see everything.
--- When the app moves to Supabase Auth, add per-user policies such as
---   USING (user_id = (SELECT id FROM app_user WHERE auth_id = auth.uid())).
+-- Public data is readable with the anon key; personal tables have no policy, so the API cannot reach them.
 
 BEGIN;
 

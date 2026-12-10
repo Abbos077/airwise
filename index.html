@@ -8,11 +8,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-/* VOICE: calm, trustworthy public-health app; reads like a shipped product, not a mock.
-   IDEA: an air-quality monitoring station console: the AQI colour scale is the only loud thing.
-   PICTURE: the live AQI ring and the forecast chart with category bands carry each screen.
-   COLOUR and TYPE: deep teal rail #0c3a40, white work surface, AQI scale colours as accents; Plus Jakarta Sans.
-   LAYOUT: left rail + top bar; cards on a 12-col grid; stacks to a top nav below 860px. */
 :root{color-scheme:light dark;
 --bg:light-dark(#f1f5f4,#0a1416);--card:light-dark(#fff,#11201f);--ink:light-dark(#0f2328,#e5efee);--muted:light-dark(#5a6e73,#92a7aa);
 --line:light-dark(#dde7e6,#213436);--soft:light-dark(#f6faf9,#0e1b1c);--pri:light-dark(#0f766e,#33b5a7);--pri2:light-dark(#0b5f58,#5fcabd);
@@ -137,7 +132,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 #modal{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:20;padding:16px}
 #modal[hidden]{display:none}
 .mbox{background:var(--card);border-radius:16px;padding:24px;width:min(480px,100%);display:grid;gap:14px}
-/* auth */
 .auth{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:100vh}
 .auth-art{background:linear-gradient(180deg,#0c3a40 0%,#14606a 55%,#e9b56b 100%);color:#fff;padding:clamp(24px,5vw,56px);display:flex;flex-direction:column;gap:18px;position:relative;overflow:hidden}
 .auth-art h1{font-size:clamp(32px,4.4vw,50px);font-weight:800;max-width:14ch}
@@ -179,9 +173,7 @@ const dayLabel=t=>dayKey(t)===dayKey(NOW)?'Today':dayKey(t)===dayKey(NOW+24*HOUR
 function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 
 /* ============ index scales ============
-   Internally every value, rule and alert threshold is a US AQI number (US EPA PM2.5 breakpoints, 2024): it tracks
-   PM2.5 health evidence closely, so advice stays the same whichever scale is shown. What users SEE is converted
-   to the chosen scale through the PM2.5 concentration: Malaysia's API (DOE sub-index formula for PM2.5) by default. */
+   Rules and thresholds are stored in US AQI; values are converted to the chosen scale via PM2.5 for display. */
 const BP_US=[[0,9,0,50],[9.1,35.4,51,100],[35.5,55.4,101,150],[55.5,125.4,151,200],[125.5,225.4,201,300],[225.5,325.4,301,500]];
 /* DOE "Pengiraan Indeks Pencemar Udara (IPU)", PM2.5 sub-index (24-hour average, µg/m³) */
 const BP_MY=[[0,12,0,50],[12.1,75.5,51,100],[75.6,150.4,101,200],[150.5,250.4,201,300],[250.5,350.4,301,400],[350.5,500.4,401,500]];
@@ -246,12 +238,9 @@ const CONDS=[['asthma','Asthma'],['heart','Heart disease'],['lung','COPD / other
 
 /* ============ real data: Open-Meteo (CAMS air quality, weather forecast, GloFAS v4 river discharge) ============ */
 const DATA={};let SRC=null,DIST=[],LIVE=false;
-/* Live data straight from Open-Meteo (free, no key, CORS enabled). data.json / districts.json supply the fixed parts
-   (river cells and their long-term percentiles, district boundaries) and are the fallback if this fails.
-   Keep the parameters in step with scripts/update_data.py, which refreshes the fallback files weekly. */
+/* data.json / districts.json are the fallback; keep parameters in step with scripts/update_data.py */
 const OM={aq:'https://air-quality-api.open-meteo.com/v1/air-quality',wx:'https://api.open-meteo.com/v1/forecast',flood:'https://flood-api.open-meteo.com/v1/flood'};
-/* Open-Meteo answers 429 "Too many concurrent requests" if a page fires all its requests at once,
-   so at most OM_MAX run at the same time, and a 429 is retried after a short pause. */
+/* limit concurrent requests: Open-Meteo returns 429 otherwise */
 const OM_MAX=2;let omBusy=0;const omQueue=[];
 async function omFetch(u,signal){
   if(omBusy>=OM_MAX)await new Promise(r=>omQueue.push(r));
@@ -279,13 +268,11 @@ async function omHourly(pts,past,fut,signal){
       temp:cut(w.temperature_2m),hum:cut(w.relative_humidity_2m),wind:cut(w.wind_speed_10m),rain:cut(w.precipitation)}});
 }
 async function omRiver(pts,past,signal){return(await omMulti(OM.flood,pts,{daily:'river_discharge',past_days:past,forecast_days:7},signal)).map(x=>({dates:x.daily.time,q:x.daily.river_discharge}))}
-/* One full load costs Open-Meteo roughly 600 weighted calls (their free limit is 600 a minute per visitor), and CAMS
-   only updates twice a day, so a successful fetch is reused for an hour in this browser. */
+/* a full load costs ~600 of the free 600/min quota, so results are cached for an hour */
 const LIVE_KEY='airwise-live-v1',LIVE_TTL=60*60e3;
 async function fetchLive(src,dist){
   const cRiv=CITIES.map(c=>src.cities[c.id].river);
-  /* river flow is only refreshed where we know the GloFAS cell its percentiles belong to (river.lat/lng);
-     other districts keep the snapshot's river values rather than comparing a different cell's flow */
+  /* only districts with a calibrated river cell get fresh discharge */
   const rv=dist.filter(d=>d.river.lat!=null);
   let L=null;
   try{const c=JSON.parse(localStorage.getItem(LIVE_KEY)||'null');if(c&&Date.now()-c.at<LIVE_TTL&&c.cs.length===CITIES.length&&c.ds.length===dist.length&&c.dr.length===rv.length)L=c}catch(e){}
@@ -301,8 +288,7 @@ async function fetchLive(src,dist){
       try{localStorage.setItem(LIVE_KEY,JSON.stringify(L))}catch(e){}
     }finally{clearTimeout(tm)}
   }
-  /* only touch the data once every request has succeeded */
-  CITIES.forEach((c,i)=>{src.cities[c.id]={...L.cs[i],river:{...cRiv[i],...L.cr[i]}}});
+    CITIES.forEach((c,i)=>{src.cities[c.id]={...L.cs[i],river:{...cRiv[i],...L.cr[i]}}});
   dist.forEach((d,i)=>{const x=L.ds[i];d.t0=x.time[0];for(const k of['pm','hum','wind','rain'])d[k]=x[k]});
   rv.forEach((d,i)=>Object.assign(d.river,L.dr[i]));
   src.fetchedAt=L.at/1000;return true;
@@ -332,8 +318,7 @@ function solve(A,b){const n=b.length;A=A.map((r,i)=>[...r,b[i]]);
     for(let r=0;r<n;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<=n;k++)A[r][k]-=f*A[c][k]}}
   return A.map((r,i)=>r[n]/r[i])}
 const splitOf=days=>{const start=Math.max(26,HIST-days*24);return{start,split:Math.round(start+(HIST-start)*.8)}};
-/* Honest evaluation: from start points every 6 h in the held-out window, run the model forward the way the live
-   forecast does (feeding on its own predictions) and score each lead time against two naive baselines. */
+/* recursive multi-step evaluation on the test window against persistence and same-hour-yesterday baselines */
 const LEADS=[1,6,12,24,48,72];
 function evalHorizons(w,split){
   const acc={},se=Array(72).fill(0),sn=Array(72).fill(0);LEADS.forEach(h=>acc[h]={m:0,p:0,d:0,mU:0,n:0});
@@ -358,7 +343,6 @@ function trainModel(days){
   return{w,days,mae:ae/cnt,rmse:Math.sqrt(se/cnt),maeAqi:aeA/cnt,r2:1-se/sst,nTrain:(split-start)*CITIES.length,nTest:cnt,...evalHorizons(w,split)};
 }
 let MODEL=null,FC={};
-/* AirWise model: 72 h ahead one hour at a time. The likely range is the model's measured error at that lead time. */
 function modelForecast(cid){
   if(FC['m'+cid])return FC['m'+cid];
   const s=DATA[cid],pm=s.pm.slice(0,HIST),out=[];
@@ -367,7 +351,6 @@ function modelForecast(cid){
     out.push({time:s.time[j],pm:y,aqi:aqi(y),lo:aqi(Math.max(0,y-unc)),hi:aqi(y+unc),temp:s.temp[j],hum:s.hum[j],wind:s.wind[j],rain:s.rain[j]})}
   return FC['m'+cid]=out;
 }
-/* CAMS forecast: Copernicus' own atmospheric model (weather, emissions, fires), already in the Open-Meteo feed */
 function camsForecast(cid){
   if(FC['c'+cid])return FC['c'+cid];
   const s=DATA[cid],out=[];
@@ -422,7 +405,6 @@ function reports(cid,withHidden){
   const all=[...sampleReports(),...(S.checkins||[]).filter(x=>dayKey(x.time)===dayKey(Date.now()))].map(x=>({...x,level:ciLevel(x),hidden:(S.hidden||[]).includes(String(x.id))}));
   return all.filter(x=>(!cid||x.loc===cid)&&(withHidden||!x.hidden)).sort((a,b)=>b.time-a.time);
 }
-/* sample (demo) reports are shown, but never change a risk score */
 const realReports=rs=>rs.filter(x=>!x.sample);
 function reportBoost(cid){let b=0;for(const x of realReports(reports(cid)))b+=x.flood===3?20:x.flood===2?10:0;return Math.min(30,b)}
 function zoneOf(cid){
@@ -477,7 +459,6 @@ const groupOf=p=>!p?'General':(p.age!=='adult'||(p.cond||[]).length)?'Sensitive'
 const intOf=a=>S.actInt[a.id]||a.int;
 function curLoc(){const u=me(),p=prof(u);if(S.selLoc&&CITIES.some(c=>c.id===S.selLoc))return S.selLoc;return p?.home||'kl'}
 
-/* model bootstrap (runs once the data has loaded) */
 function bootModel(){
   let active=S.models.find(m=>m.active);
   const days=active?active.days:30,m=trainModel(days);

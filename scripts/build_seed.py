@@ -143,7 +143,7 @@ def main():
         (4, "Community low-cost sensors", "Air quality", "https://sensors.example.org/stream", 15, False, None)]))
     sql.append("SELECT setval('data_source_source_id_seq', 4);\n\n")
 
-    # Demo accounts (same as the prototype). Passwords are hashed, never stored in plain text.
+    # Demo accounts; passwords are hashed.
     users = [(1, "Aina Rahman", "aina@demo.my", "demo123", "user", "active", 40),
              (2, "System Administrator", "admin@demo.my", "admin123", "admin", "active", 90),
              (3, "Daniel Lim", "daniel@demo.my", "demo123", "user", "active", 12),
