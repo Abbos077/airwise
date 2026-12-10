@@ -28,3 +28,11 @@ How the data stays current
     (.github/workflows/update-data.yml). You can also run it by hand:
         python scripts/update_data.py
     or from GitHub: Actions > Update data > Run workflow.
+
+Sensor planning (Google OR-Tools)
+  Admin > Sensor planning shows where N air sensors should go to cover the most
+  people, weighted by each district's pollution and flood risk. The plan is a
+  maximum coverage model solved with OR-Tools CP-SAT:
+        pip install ortools
+        python scripts/place_sensors.py      (writes sensors.json)
+  The weekly "Update data" Action reruns it so the plan follows the latest data.
