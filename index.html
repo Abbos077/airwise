@@ -180,17 +180,40 @@ const dayKey=t=>{const d=new Date(t);return d.getFullYear()+'-'+d.getMonth()+'-'
 const dayLabel=t=>dayKey(t)===dayKey(NOW)?'Today':dayKey(t)===dayKey(NOW+24*HOUR)?'Tomorrow':fmtD(t);
 function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 
-/* ============ AQI (US EPA PM2.5 breakpoints, 2024) ============ */
-const BP=[[0,9,0,50],[9.1,35.4,51,100],[35.5,55.4,101,150],[55.5,125.4,151,200],[125.5,225.4,201,300],[225.5,325.4,301,500]];
-function aqi(pm){pm=Math.max(0,Math.round(pm*10)/10);for(const[cl,ch,il,ih]of BP){if(pm<=ch)return Math.round((ih-il)/(ch-cl)*(pm-cl)+il)}return 500}
-const CATS=[
+/* ============ index scales ============
+   Internally every value, rule and alert threshold is a US AQI number (US EPA PM2.5 breakpoints, 2024): it tracks
+   PM2.5 health evidence closely, so advice stays the same whichever scale is shown. What users SEE is converted
+   to the chosen scale through the PM2.5 concentration: Malaysia's API (DOE sub-index formula for PM2.5) by default. */
+const BP_US=[[0,9,0,50],[9.1,35.4,51,100],[35.5,55.4,101,150],[55.5,125.4,151,200],[125.5,225.4,201,300],[225.5,325.4,301,500]];
+/* DOE "Pengiraan Indeks Pencemar Udara (IPU)", PM2.5 sub-index (24-hour average, µg/m³) */
+const BP_MY=[[0,12,0,50],[12.1,75.5,51,100],[75.6,150.4,101,200],[150.5,250.4,201,300],[250.5,350.4,301,400],[350.5,500.4,401,500]];
+function idxOf(pm,bp){pm=Math.max(0,Math.round(pm*10)/10);for(const[cl,ch,il,ih]of bp){if(pm<=ch)return Math.round((ih-il)/(ch-cl)*(pm-cl)+il)}return 500}
+function pmOf(v,bp){v=Math.max(0,v);for(const[cl,ch,il,ih]of bp){if(v<=ih)return cl+(Math.max(v,il)-il)*(ch-cl)/(ih-il)}return bp[bp.length-1][1]}
+function aqi(pm){return idxOf(pm,BP_US)}
+const CATS_US=[
 {max:50,name:'Good',c:'#3bb54a',t:'#0d2a12',msg:'Air quality is satisfactory. A great time to be outdoors.'},
 {max:100,name:'Moderate',c:'#f2c80f',t:'#3a2f00',msg:'Acceptable for most people. Unusually sensitive people should limit long, intense outdoor exertion.'},
 {max:150,name:'Unhealthy for sensitive groups',c:'#ff8a1f',t:'#3a1c00',msg:'People with asthma, heart or lung conditions, children and older adults should reduce prolonged outdoor exertion.'},
 {max:200,name:'Unhealthy',c:'#e53935',t:'#fff',msg:'Everyone may begin to feel effects. Move strenuous activities indoors.'},
 {max:300,name:'Very unhealthy',c:'#8f3f97',t:'#fff',msg:'Health alert. Avoid outdoor exertion; keep windows closed.'},
 {max:500,name:'Hazardous',c:'#7e0023',t:'#fff',msg:'Emergency conditions. Stay indoors.'}];
-const cat=a=>CATS.find(c=>a<=c.max)||CATS[5];
+/* DOE status names, colours and health advice */
+const CATS_MY=[
+{max:50,name:'Good',c:'#2f80ed',t:'#fff',msg:'Low pollution with no bad effect on health. No restriction on outdoor activities.'},
+{max:100,name:'Moderate',c:'#3bb54a',t:'#0d2a12',msg:'Moderate pollution that does not harm health. No restriction on outdoor activities for the public.'},
+{max:200,name:'Unhealthy',c:'#f2c80f',t:'#3a2f00',msg:'Worsens health for older people, pregnant women, children and people with heart or lung conditions. High-risk people should limit outdoor activities.'},
+{max:300,name:'Very unhealthy',c:'#ff8a1f',t:'#3a1c00',msg:'Affects public health. Older and high-risk people should stay indoors and reduce physical activity; see a doctor if you have health complications.'},
+{max:500,name:'Hazardous',c:'#e53935',t:'#fff',msg:'Hazardous to high-risk people and public health. Everyone should avoid outdoor activities.'}];
+const SCALES={
+  my:{id:'my',name:'Malaysia API',short:'API',cats:CATS_MY,bp:BP_MY,ticks:[0,50,100,200,300,500],alertBtns:[50,100,200,300]},
+  us:{id:'us',name:'US AQI',short:'AQI',cats:CATS_US,bp:BP_US,ticks:[0,50,100,150,200,300,500],alertBtns:[50,100,150,200]}};
+let SC=SCALES.my,CATS=SC.cats;
+function setScale(id){SC=SCALES[id]||SCALES.my;CATS=SC.cats}
+/* D: internal US AQI value -> number shown on the chosen scale; U: shown number -> internal US AQI */
+const D=a=>SC.id==='us'?a:idxOf(pmOf(a,BP_US),SC.bp);
+const U=v=>SC.id==='us'?v:aqi(pmOf(v,SC.bp));
+const catD=v=>CATS.find(c=>v<=c.max)||CATS[CATS.length-1];
+const cat=a=>catD(D(a));
 
 /* ============ reference data ============ */
 const CITIES=[
@@ -222,12 +245,75 @@ const act=id=>ACTS.find(a=>a.id===id);
 const CONDS=[['asthma','Asthma'],['heart','Heart disease'],['lung','COPD / other lung condition'],['pregnant','Pregnancy'],['allergy','Allergic rhinitis']];
 
 /* ============ real data: Open-Meteo (CAMS air quality, weather forecast, GloFAS v4 river discharge) ============ */
-const DATA={};let SRC=null,DIST=[];
+const DATA={};let SRC=null,DIST=[],LIVE=false;
+/* Live data straight from Open-Meteo (free, no key, CORS enabled). data.json / districts.json supply the fixed parts
+   (river cells and their long-term percentiles, district boundaries) and are the fallback if this fails.
+   Keep the parameters in step with scripts/update_data.py, which refreshes the fallback files weekly. */
+const OM={aq:'https://air-quality-api.open-meteo.com/v1/air-quality',wx:'https://api.open-meteo.com/v1/forecast',flood:'https://flood-api.open-meteo.com/v1/flood'};
+/* Open-Meteo answers 429 "Too many concurrent requests" if a page fires all its requests at once,
+   so at most OM_MAX run at the same time, and a 429 is retried after a short pause. */
+const OM_MAX=2;let omBusy=0;const omQueue=[];
+async function omFetch(u,signal){
+  if(omBusy>=OM_MAX)await new Promise(r=>omQueue.push(r));
+  omBusy++;
+  try{for(let t=0;;t++){const r=await fetch(u,{signal});
+    if(r.status===429&&t<3){await new Promise(ok=>setTimeout(ok,1000*(t+1)));continue}
+    if(!r.ok)throw new Error(u.split('?')[0]+' returned '+r.status);return r.json()}}
+  finally{omBusy--;omQueue.shift()?.()}
+}
+async function omMulti(url,pts,params,signal){
+  const parts=[];for(let k=0;k<pts.length;k+=50)parts.push(pts.slice(k,k+50));
+  const res=await Promise.all(parts.map(async part=>{
+    const q=new URLSearchParams({latitude:part.map(p=>p[0]).join(','),longitude:part.map(p=>p[1]).join(','),...params});
+    const j=await omFetch(url+'?'+q,signal);return Array.isArray(j)?j:[j]}));
+  return res.flat();
+}
+async function omHourly(pts,past,fut,signal){
+  const c={past_days:past,forecast_days:fut,timeformat:'unixtime',timezone:'GMT'};
+  const [aq,wx]=await Promise.all([omMulti(OM.aq,pts,{...c,hourly:'pm2_5,pm10,ozone,nitrogen_dioxide,carbon_monoxide,sulphur_dioxide'},signal),
+    omMulti(OM.wx,pts,{...c,hourly:'temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation',wind_speed_unit:'ms'},signal)]);
+  return aq.map((x,i)=>{const a=x.hourly,w=wx[i].hourly,n=Math.min(a.time.length,w.time.length),cut=v=>v.slice(0,n);
+    if(a.time[0]!==w.time[0])throw new Error('air-quality and weather hours differ');
+    if(a.pm2_5.slice(0,n).filter(v=>v!=null).length<n*.8)throw new Error('too many gaps in live PM2.5');
+    return{time:cut(a.time),pm:cut(a.pm2_5),pm10:cut(a.pm10),o3:cut(a.ozone),no2:cut(a.nitrogen_dioxide),co:cut(a.carbon_monoxide),so2:cut(a.sulphur_dioxide),
+      temp:cut(w.temperature_2m),hum:cut(w.relative_humidity_2m),wind:cut(w.wind_speed_10m),rain:cut(w.precipitation)}});
+}
+async function omRiver(pts,past,signal){return(await omMulti(OM.flood,pts,{daily:'river_discharge',past_days:past,forecast_days:7},signal)).map(x=>({dates:x.daily.time,q:x.daily.river_discharge}))}
+/* One full load costs Open-Meteo roughly 600 weighted calls (their free limit is 600 a minute per visitor), and CAMS
+   only updates twice a day, so a successful fetch is reused for an hour in this browser. */
+const LIVE_KEY='airwise-live-v1',LIVE_TTL=60*60e3;
+async function fetchLive(src,dist){
+  const cRiv=CITIES.map(c=>src.cities[c.id].river);
+  /* river flow is only refreshed where we know the GloFAS cell its percentiles belong to (river.lat/lng);
+     other districts keep the snapshot's river values rather than comparing a different cell's flow */
+  const rv=dist.filter(d=>d.river.lat!=null);
+  let L=null;
+  try{const c=JSON.parse(localStorage.getItem(LIVE_KEY)||'null');if(c&&Date.now()-c.at<LIVE_TTL&&c.cs.length===CITIES.length&&c.ds.length===dist.length&&c.dr.length===rv.length)L=c}catch(e){}
+  if(!L){
+    const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),25000),sg=ctl.signal;
+    try{
+      const [cs,cr,ds,dr]=await Promise.all([
+        omHourly(CITIES.map(c=>[c.lat,c.lng]),31,4,sg),
+        omRiver(cRiv.map(r=>[r.lat,r.lng]),30,sg),
+        dist.length?omHourly(dist.map(d=>[d.lat,d.lng]),3,3,sg):[],
+        rv.length?omRiver(rv.map(d=>[d.river.lat,d.river.lng]),3,sg):[]]);
+      L={at:Date.now(),cs,cr,ds:ds.map(x=>({time:[x.time[0]],pm:x.pm,hum:x.hum,wind:x.wind,rain:x.rain})),dr};
+      try{localStorage.setItem(LIVE_KEY,JSON.stringify(L))}catch(e){}
+    }finally{clearTimeout(tm)}
+  }
+  /* only touch the data once every request has succeeded */
+  CITIES.forEach((c,i)=>{src.cities[c.id]={...L.cs[i],river:{...cRiv[i],...L.cr[i]}}});
+  dist.forEach((d,i)=>{const x=L.ds[i];d.t0=x.time[0];for(const k of['pm','hum','wind','rain'])d[k]=x[k]});
+  rv.forEach((d,i)=>Object.assign(d.river,L.dr[i]));
+  src.fetchedAt=L.at/1000;return true;
+}
 async function loadData(){
   const [r,rd]=await Promise.all([fetch('data.json',{cache:'no-store'}),fetch('districts.json',{cache:'no-store'})]);
   if(!r.ok)throw new Error('data.json could not be loaded ('+r.status+')');
-  SRC=await r.json();FETCHED=SRC.fetchedAt*1000;
-  if(rd.ok){DIST=(await rd.json()).districts;DIST.forEach(d=>{d.cities=[];for(const k of ['pm','hum','wind','rain'])for(let i=0;i<d[k].length;i++)if(d[k][i]==null)d[k][i]=i?d[k][i-1]:0})}
+  SRC=await r.json();const DJ=rd.ok?await rd.json():null;
+  try{LIVE=await fetchLive(SRC,DJ?DJ.districts:[])}catch(e){LIVE=false;console.warn('Live Open-Meteo data unavailable; using the bundled snapshot.',e)}
+  FETCHED=SRC.fetchedAt*1000;
+  if(DJ){DIST=DJ.districts;DIST.forEach(d=>{d.cities=[];for(const k of ['pm','hum','wind','rain'])for(let i=0;i<d[k].length;i++)if(d[k][i]==null)d[k][i]=i?d[k][i-1]:0})}
   for(const c of CITIES){const d=SRC.cities[c.id],s={...d,time:d.time.map(t=>t*1000)};
     for(const k of ['pm','pm10','o3','no2','co','so2','temp','hum','wind','rain'])for(let i=0;i<s[k].length;i++)if(s[k][i]==null)s[k][i]=i?s[k][i-1]:0;
     DATA[c.id]=s}
@@ -245,8 +331,23 @@ function solve(A,b){const n=b.length;A=A.map((r,i)=>[...r,b[i]]);
   for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(Math.abs(A[r][c])>Math.abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];
     for(let r=0;r<n;r++){if(r===c)continue;const f=A[r][c]/A[c][c];for(let k=c;k<=n;k++)A[r][k]-=f*A[c][k]}}
   return A.map((r,i)=>r[n]/r[i])}
+const splitOf=days=>{const start=Math.max(26,HIST-days*24);return{start,split:Math.round(start+(HIST-start)*.8)}};
+/* Honest evaluation: from start points every 6 h in the held-out window, run the model forward the way the live
+   forecast does (feeding on its own predictions) and score each lead time against two naive baselines. */
+const LEADS=[1,6,12,24,48,72];
+function evalHorizons(w,split){
+  const acc={},se=Array(72).fill(0),sn=Array(72).fill(0);LEADS.forEach(h=>acc[h]={m:0,p:0,d:0,mU:0,n:0});
+  for(const c of CITIES){const s=DATA[c.id];
+    for(let o=split;o<HIST;o+=6){const pm=s.pm.slice(0,o),last=s.pm[o-1];
+      for(let k=1;k<=72&&o+k-1<HIST;k++){const j=o+k-1,p=Math.max(2,dot(w,feat(s,pm,j)));pm.push(p);
+        const y=s.pm[j],daily=s.pm[j-24*Math.ceil(k/24)];se[k-1]+=(p-y)**2;sn[k-1]++;
+        const a=acc[k];if(a){a.m+=Math.abs(aqi(p)-aqi(y));a.p+=Math.abs(aqi(last)-aqi(y));a.d+=Math.abs(aqi(daily)-aqi(y));a.mU+=Math.abs(p-y);a.n++}}}}
+  const hz={};LEADS.forEach(h=>{const a=acc[h];hz[h]=a.n?{n:a.n,model:a.m/a.n,persist:a.p/a.n,daily:a.d/a.n,modelUg:a.mU/a.n}:null});
+  let lastR=null;const rmseH=se.map((v,i)=>lastR=sn[i]?Math.sqrt(v/sn[i]):lastR);
+  return{hz,rmseH};
+}
 function trainModel(days){
-  const start=Math.max(26,HIST-days*24),split=Math.round(start+(HIST-start)*.8),n=FEATS.length;
+  const {start,split}=splitOf(days),n=FEATS.length;
   const A=Array.from({length:n},()=>Array(n).fill(0)),b=Array(n).fill(0);
   for(const c of CITIES){const s=DATA[c.id];for(let j=start;j<split;j++){const x=feat(s,s.pm,j),y=s.pm[j];for(let a=0;a<n;a++){b[a]+=x[a]*y;for(let k=0;k<n;k++)A[a][k]+=x[a]*x[k]}}}
   for(let a=1;a<n;a++)A[a][a]+=.5;
@@ -254,17 +355,29 @@ function trainModel(days){
   let ae=0,se=0,aeA=0,ys=[];
   for(const c of CITIES){const s=DATA[c.id];for(let j=split;j<HIST;j++){const p=dot(w,feat(s,s.pm,j)),y=s.pm[j];ae+=Math.abs(p-y);se+=(p-y)**2;aeA+=Math.abs(aqi(p)-aqi(y));ys.push(y)}}
   const m=avg(ys),sst=ys.reduce((t,y)=>t+(y-m)**2,0),cnt=ys.length;
-  return{w,days,mae:ae/cnt,rmse:Math.sqrt(se/cnt),maeAqi:aeA/cnt,r2:1-se/sst,nTrain:(split-start)*CITIES.length,nTest:cnt};
+  return{w,days,mae:ae/cnt,rmse:Math.sqrt(se/cnt),maeAqi:aeA/cnt,r2:1-se/sst,nTrain:(split-start)*CITIES.length,nTest:cnt,...evalHorizons(w,split)};
 }
 let MODEL=null,FC={};
-function forecast(cid){
-  if(FC[cid])return FC[cid];
+/* AirWise model: 72 h ahead one hour at a time. The likely range is the model's measured error at that lead time. */
+function modelForecast(cid){
+  if(FC['m'+cid])return FC['m'+cid];
   const s=DATA[cid],pm=s.pm.slice(0,HIST),out=[];
   for(let j=HIST;j<HIST+FUT;j++){const y=Math.max(2,dot(MODEL.w,feat(s,pm,j)));pm.push(y);
-    const k=j-HIST+1,unc=MODEL.rmse*(1+k/18);
+    const k=j-HIST+1,unc=MODEL.rmseH?.[k-1]??MODEL.rmse*(1+k/18);
     out.push({time:s.time[j],pm:y,aqi:aqi(y),lo:aqi(Math.max(0,y-unc)),hi:aqi(y+unc),temp:s.temp[j],hum:s.hum[j],wind:s.wind[j],rain:s.rain[j]})}
-  return FC[cid]=out;
+  return FC['m'+cid]=out;
 }
+/* CAMS forecast: Copernicus' own atmospheric model (weather, emissions, fires), already in the Open-Meteo feed */
+function camsForecast(cid){
+  if(FC['c'+cid])return FC['c'+cid];
+  const s=DATA[cid],out=[];
+  for(let j=HIST;j<HIST+FUT;j++){const y=s.pm[j],a=aqi(y);out.push({time:s.time[j],pm:y,aqi:a,lo:a,hi:a,temp:s.temp[j],hum:s.hum[j],wind:s.wind[j],rain:s.rain[j]})}
+  return FC['c'+cid]=out;
+}
+const useModel=()=>S.fcSource==='model';
+const SRC_NAME=()=>useModel()?'AirWise model':'CAMS forecast';
+function forecast(cid){return useModel()?modelForecast(cid):camsForecast(cid)}
+const err24=()=>{const h=MODEL.hz?.[24]||MODEL.hz?.[12]||MODEL.hz?.[6];return h?h.modelUg:MODEL.mae};
 const nowAqi=cid=>aqi(DATA[cid].pm[HIST-1]);
 
 /* ============ shared 4-level danger scale (map, check-ins, flood) ============ */
@@ -309,9 +422,11 @@ function reports(cid,withHidden){
   const all=[...sampleReports(),...(S.checkins||[]).filter(x=>dayKey(x.time)===dayKey(Date.now()))].map(x=>({...x,level:ciLevel(x),hidden:(S.hidden||[]).includes(String(x.id))}));
   return all.filter(x=>(!cid||x.loc===cid)&&(withHidden||!x.hidden)).sort((a,b)=>b.time-a.time);
 }
-function reportBoost(cid){let b=0;for(const x of reports(cid))b+=x.flood===3?20:x.flood===2?10:0;return Math.min(30,b)}
+/* sample (demo) reports are shown, but never change a risk score */
+const realReports=rs=>rs.filter(x=>!x.sample);
+function reportBoost(cid){let b=0;for(const x of realReports(reports(cid)))b+=x.flood===3?20:x.flood===2?10:0;return Math.min(30,b)}
 function zoneOf(cid){
-  const a=nowAqi(cid),f=floodScore(cid,0),rs=reports(cid),rl=rs.length?Math.round(avg(rs.map(x=>x.level))):null;
+  const a=nowAqi(cid),f=floodScore(cid,0),rs=reports(cid),real=realReports(rs),rl=real.length?Math.round(avg(real.map(x=>x.level))):null;
   const air=aqiZone(a),flood=f.level,combined=Math.max(air,flood,rl??0);
   return{a,f,rs,air,flood,comm:rl,combined};
 }
@@ -348,9 +463,10 @@ const DEF=()=>({
     {id:2,name:'Weather and rain: Open-Meteo forecast',type:'Weather',endpoint:'https://api.open-meteo.com/v1/forecast',interval:60,active:true,last:NOW,records:0},
     {id:3,name:'River discharge: GloFAS via Open-Meteo',type:'Flood',endpoint:'https://flood-api.open-meteo.com/v1/flood',interval:1440,active:true,last:NOW,records:0},
     {id:4,name:'Community low-cost sensors',type:'Air quality',endpoint:'https://sensors.example.org/stream',interval:15,active:false,last:NOW-6*24*HOUR,records:0}],
-  models:[],log:[],views:{},nextId:100,session:null,selLoc:null});
+  models:[],log:[],views:{},nextId:100,session:null,selLoc:null,fcSource:'cams',scale:'my'});
 let S;
 try{S=Object.assign(DEF(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=DEF()}
+setScale(S.scale);
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const nid=()=>++S.nextId;
 const log=what=>{const u=me();S.log.unshift({time:Date.now(),who:u?u.name:'Guest',what});S.log=S.log.slice(0,200)};
@@ -366,7 +482,7 @@ function bootModel(){
   let active=S.models.find(m=>m.active);
   const days=active?active.days:30,m=trainModel(days);
   MODEL=m;
-  const entry={version:active?active.version:1,days,trainedAt:active?active.trainedAt:Date.now(),by:active?active.by:'System',active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest};
+  const entry={version:active?active.version:1,days,trainedAt:active?active.trainedAt:Date.now(),by:active?active.by:'System',active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest,hz:m.hz};
   if(active)Object.assign(active,entry);else S.models.push(entry);
   [[1,'kl'],[3,'pg'],[4,'jb']].forEach(([uid,cid])=>{const pr=S.profiles[uid];if(pr&&pr.district===undefined)pr.district=districtOfCity(cid)?.id||''});
   const pts=CITIES.length*DATA.kl.time.length;S.sources.forEach(x=>{if(x.id<=3){x.last=FETCHED;x.records=x.id===3?CITIES.length*(DATA.kl.river.n+DATA.kl.river.q.length):pts}});
@@ -382,7 +498,7 @@ function bestWindow(fc,max){
     if(!best||cur.list.length>best.list.length||(cur.list.length===best.list.length&&avg(cur.list)<avg(best.list)))best={start:cur.start,end:cur.end,list:[...cur.list]}}
   return best;
 }
-const winText=w=>`${dayLabel(w.start)} ${fmtH(w.start)} – ${fmtH(w.end+HOUR)} (avg AQI ${Math.round(avg(w.list))})`;
+const winText=w=>`${dayLabel(w.start)} ${fmtH(w.start)} – ${fmtH(w.end+HOUR)} (avg ${SC.short} ${D(Math.round(avg(w.list)))})`;
 function recommend(cid,p){
   const fc=forecast(cid),a=nowAqi(cid),grp=groupOf(p),out=[];
   for(const x of ACTS){
@@ -392,7 +508,7 @@ function recommend(cid,p){
       out.push({act:x,status:ok?'go':'avoid',group:g,rule,window:w?winText(w):'No suitable hours in the next 24 h',advice:ok?'Open windows now to refresh indoor air.':'Keep windows closed; run an air purifier if you have one.',extra:''});continue}
     const status=a<=rule.go?'go':a<=rule.caution?'caution':'avoid',w=bestWindow(fc,rule.go);
     let window=w?winText(w):'';
-    if(!w){const day=fc.slice(0,24).filter(f=>{const h=new Date(f.time).getHours();return h>=6&&h<=21});const mn=day.reduce((m,f)=>f.aqi<m.aqi?f:m,day[0]);window=`No ideal hours. Lowest: ${dayLabel(mn.time)} ${fmtH(mn.time)} (AQI ${mn.aqi})`}
+    if(!w){const day=fc.slice(0,24).filter(f=>{const h=new Date(f.time).getHours();return h>=6&&h<=21});const mn=day.reduce((m,f)=>f.aqi<m.aqi?f:m,day[0]);window=`No ideal hours. Lowest: ${dayLabel(mn.time)} ${fmtH(mn.time)} (${SC.short} ${D(mn.aqi)})`}
     let advice=status==='go'?'Conditions suit this activity right now.':status==='caution'?rule.advice:(w?'Not advised right now. Plan for the best window.':'Not advised today. Try an indoor alternative.');
     let extra=[];
     if(a>150)extra.push('Wear a well-fitted N95 mask if you must be outdoors.');
@@ -407,12 +523,13 @@ function routine(cid,p){
   const recs=recommend(cid,p),by=id=>recs.find(r=>r.act.id===id),a=nowAqi(cid),k=cat(a),f=floodScore(cid,0),fl=f.level,grp=groupOf(p),out=[];
   const w=by('walk');let t=fl>=3?'avoid':(fl===2&&w.status==='go')?'caution':w.status;
   out.push({id:'outside',q:'Can I go outside?',tone:t,ans:{go:'Yes',caution:'Yes, but keep it short',avoid:'Better to stay indoors'}[t],
-    why:fl>=3?`Severe flood risk here today. Travel only if you must.`:fl===2?`AQI ${a} (${k.name}). High flood risk: avoid low-lying roads and riverbanks.`:`AQI ${a} (${k.name}). ${w.advice}`,when:w.window});
-  const m=a>150?{tone:'avoid',ans:'Yes, wear an N95',why:`AQI ${a} is unhealthy for everyone.`}:(a>100&&grp==='Sensitive')?{tone:'caution',ans:'Yes, wear a mask',why:`AQI ${a} is unhealthy for your sensitive group.`}:a>100?{tone:'caution',ans:'Recommended near busy roads',why:`AQI ${a} is unhealthy for sensitive groups.`}:(a>50&&grp==='Sensitive')?{tone:'caution',ans:'Optional, if you feel discomfort',why:`AQI ${a} is moderate; your group is more sensitive.`}:{tone:'go',ans:'Not needed',why:`AQI ${a}: air quality is ${k.name.toLowerCase()}.`};
+    why:fl>=3?`Severe flood risk here today. Travel only if you must.`:fl===2?`${SC.short} ${D(a)} (${k.name}). High flood risk: avoid low-lying roads and riverbanks.`:`${SC.short} ${D(a)} (${k.name}). ${w.advice}`,when:w.window});
+  const pmNow=DATA[cid].pm[HIST-1].toFixed(1),lv=`${SC.short} ${D(a)}, PM2.5 ${pmNow} µg/m³`;
+  const m=a>150?{tone:'avoid',ans:'Yes, wear an N95',why:`${lv}: a level the US EPA rates unhealthy for everyone.`}:(a>100&&grp==='Sensitive')?{tone:'caution',ans:'Yes, wear a mask',why:`${lv}: above Malaysia's 24-hour PM2.5 standard (35 µg/m³), unhealthy for your sensitive group.`}:a>100?{tone:'caution',ans:'Recommended near busy roads',why:`${lv}: above Malaysia's 24-hour PM2.5 standard (35 µg/m³).`}:(a>50&&grp==='Sensitive')?{tone:'caution',ans:'Optional, if you feel discomfort',why:`${lv}: moderate; your group is more sensitive.`}:{tone:'go',ans:'Not needed',why:`${lv}: air quality is ${k.name.toLowerCase()}.`};
   out.push({id:'mask',q:'Should I wear a mask?',...m,when:''});
   const kd=by('kids');t=fl>=2?'avoid':kd.status;
   out.push({id:'kids',q:'Is it okay to walk with kids?',tone:t,ans:{go:'Yes, good time for it',caution:'A short walk only',avoid:'Not right now'}[t],
-    why:fl>=2?`${FLOOD[fl]} flood risk: keep children away from drains, rivers and floodwater.`:`Children use stricter limits (go up to AQI ${kd.rule.go}). Now AQI ${a}.`,when:fl>=2?'':kd.window});
+    why:fl>=2?`${FLOOD[fl]} flood risk: keep children away from drains, rivers and floodwater.`:`Children use stricter limits (go up to ${SC.short} ${D(kd.rule.go)}). Now ${SC.short} ${D(a)}.`,when:fl>=2?'':kd.window});
   const rn=by('run');t=fl>=3?'avoid':(fl===2&&rn.status==='go')?'caution':rn.status;
   out.push({id:'exercise',q:'Can I do outdoor activities or exercise?',tone:t,ans:{go:'Yes',caution:'Light activity only',avoid:'Exercise indoors instead'}[t],
     why:fl>=2?`${FLOOD[fl]} flood risk today. ${rn.advice}`:rn.advice,when:rn.window});
@@ -421,7 +538,7 @@ function routine(cid,p){
 const TONE={go:'st-go',caution:'st-caution',avoid:'st-avoid'};
 const ST={go:'Go',caution:'Caution',avoid:'Avoid'},STO={go:0,caution:1,avoid:2};
 const stPill=s=>`<span class="pill st-${s}">${ST[s]}</span>`;
-const catPill=a=>{const k=cat(a);return`<span class="pill" style="background:color-mix(in srgb,${k.c} 20%,transparent)"><span class="dot" style="background:${k.c}"></span>${a} · ${k.name}</span>`};
+const catPill=a=>{const k=cat(a);return`<span class="pill" style="background:color-mix(in srgb,${k.c} 20%,transparent)"><span class="dot" style="background:${k.c}"></span>${SC.short} ${D(a)} · ${k.name}</span>`};
 
 /* ============ alerts ============ */
 function checkAlerts(uid,manual){
@@ -433,8 +550,8 @@ function checkAlerts(uid,manual){
       if(al.mode==='current'&&today.level>=al.thr)msg=`${c.name}: flood risk is ${FLOOD[today.level]} today (score ${today.score}/100). Avoid low-lying roads and riverbanks.`;
       if(al.mode==='forecast'&&worst.f.level>=al.thr)msg=`${c.name}: flood risk is forecast to be ${FLOOD[worst.f.level]} ${['today','tomorrow','the day after tomorrow'][worst.i]} (${Math.round(worst.f.next)} mm of rain expected). Prepare and avoid low-lying areas.`;
     }
-    else if(al.mode==='current'&&cur>al.thr)msg=`${c.name}: AQI is ${cur} now (${cat(cur).name}), above your limit of ${al.thr}.`;
-    else if(al.mode==='forecast'&&pk.aqi>al.thr)msg=`${c.name}: AQI is forecast to reach ${pk.aqi} at ${fmtH(pk.time)} ${dayLabel(pk.time).toLowerCase()}, above your limit of ${al.thr}.`;
+    else if(al.mode==='current'&&cur>al.thr)msg=`${c.name}: ${SC.short} is ${D(cur)} now (${cat(cur).name}), above your limit of ${D(al.thr)}.`;
+    else if(al.mode==='forecast'&&pk.aqi>al.thr)msg=`${c.name}: ${SC.short} is forecast to reach ${D(pk.aqi)} at ${fmtH(pk.time)} ${dayLabel(pk.time).toLowerCase()}, above your limit of ${D(al.thr)}.`;
     if(!msg)continue;
     const key=al.id+'|'+Math.floor(NOW/(6*HOUR));
     if(S.notifs.some(x=>x.key===key))continue;
@@ -452,8 +569,9 @@ function lineChart(id,opt){
   const draw=()=>{
     const W=box.clientWidth,H=box.clientHeight;if(!W)return;
     const narrow=W<520,m={l:36,r:10,t:10,b:26},iw=W-m.l-m.r,ih=H-m.t-m.b;
-    const base=opt.series[0].pts,tmin=Math.min(...opt.series.map(s=>s.pts[0].t)),tmax=Math.max(...opt.series.map(s=>s.pts[s.pts.length-1].t));
-    const vals=opt.series.flatMap(s=>s.pts.map(p=>p.v)).concat((opt.band||[]).map(b=>b.hi));
+    const SER=opt.series.map(s=>({...s,pts:s.pts.map(p=>({t:p.t,v:D(p.v)}))})),BAND=opt.band&&opt.band.map(b=>({t:b.t,lo:D(b.lo),hi:D(b.hi)}));
+    const tmin=Math.min(...SER.map(s=>s.pts[0].t)),tmax=Math.max(...SER.map(s=>s.pts[s.pts.length-1].t));
+    const vals=SER.flatMap(s=>s.pts.map(p=>p.v)).concat((BAND||[]).map(b=>b.hi));
     const ymax=Math.max(opt.ymin||100,Math.ceil(Math.max(...vals)/25)*25+10);
     const x=t=>m.l+(t-tmin)/(tmax-tmin||1)*iw,y=v=>m.t+ih-v/ymax*ih;
     let g='',lo=0;
@@ -464,12 +582,12 @@ function lineChart(id,opt){
     let t=Math.ceil(tmin/HOUR)*HOUR;while(new Date(t).getHours()%Math.min(xs,24)!==0)t+=HOUR;
     for(;t<=tmax;t+=xs*HOUR){const lab=xs>=24?fmtD(t).replace(/^\w+ /,''):(new Date(t).getHours()===0?fmtD(t).split(' ')[0]:fmtH(t));
       g+=`<line x1="${x(t)}" x2="${x(t)}" y1="${m.t}" y2="${m.t+ih}" stroke="currentColor" opacity=".06"/><text class="axis" x="${x(t)}" y="${H-8}" text-anchor="middle">${lab}</text>`}
-    if(opt.band){const b=opt.band;g+=`<path d="M${b.map(p=>x(p.t)+','+y(p.hi)).join('L')}L${b.slice().reverse().map(p=>x(p.t)+','+y(p.lo)).join('L')}Z" fill="${opt.series[opt.bandOf||0].color}" opacity=".16"/>`}
-    for(const s of opt.series)g+=`<path d="M${s.pts.map(p=>x(p.t).toFixed(1)+','+y(p.v).toFixed(1)).join('L')}" fill="none" stroke="${s.color}" stroke-width="${s.w||2.4}" ${s.dash?'stroke-dasharray="5 4"':''} stroke-linejoin="round"/>`;
+    if(BAND){const b=BAND;g+=`<path d="M${b.map(p=>x(p.t)+','+y(p.hi)).join('L')}L${b.slice().reverse().map(p=>x(p.t)+','+y(p.lo)).join('L')}Z" fill="${opt.series[opt.bandOf||0].color}" opacity=".16"/>`}
+    for(const s of SER)g+=`<path d="M${s.pts.map(p=>x(p.t).toFixed(1)+','+y(p.v).toFixed(1)).join('L')}" fill="none" stroke="${s.color}" stroke-width="${s.w||2.4}" ${s.dash?'stroke-dasharray="5 4"':''} stroke-linejoin="round"/>`;
     if(opt.now&&opt.now>=tmin&&opt.now<=tmax)g+=`<line x1="${x(opt.now)}" x2="${x(opt.now)}" y1="${m.t}" y2="${m.t+ih}" stroke="currentColor" stroke-dasharray="3 3" opacity=".55"/><text class="axis" x="${x(opt.now)+5}" y="${m.t+12}">Now</text>`;
     g+=`<line class="guide" x1="0" x2="0" y1="${m.t}" y2="${m.t+ih}" stroke="currentColor" opacity="0"/>`;
     svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.color='var(--ink)';svg.innerHTML=g;
-    const all=opt.series[opt.tipOf||0].pts;
+    const all=SER[opt.tipOf||0].pts;
     box.onmousemove=e=>{const r=box.getBoundingClientRect(),px=e.clientX-r.left,tt=tmin+(px-m.l)/iw*(tmax-tmin);
       let k=0,bd=1e18;all.forEach((p,i)=>{const d=Math.abs(p.t-tt);if(d<bd){bd=d;k=i}});
       const gd=svg.querySelector('.guide');gd.setAttribute('x1',x(all[k].t));gd.setAttribute('x2',x(all[k].t));gd.setAttribute('opacity',.4);
@@ -501,14 +619,15 @@ function shell(r,v,body){
   const nav=NAV[r].map(([k,l,i],idx)=>(r==='admin'&&idx===7?'<div class="sep">User-facing screens</div>':'')+`<a href="#${k}" class="${k===v?'on':''}">${ico(i)}${l}</a>`).join('');
   const showLoc=['dashboard','forecast','activities','trends'].includes(v),showSearch=v==='dashboard';
   return`<div class="app"><aside class="side"><div class="brand">${LOGO}AirWise</div><nav class="nav">${nav}</nav>
-  <div class="side-foot">Real data: Open-Meteo<br>Updated ${fmtFull(FETCHED)}<br>Signed in as ${esc(r==='guest'?'Guest':r==='admin'?'Administrator':'Registered user')}</div></aside>
+  <div class="side-foot">${LIVE?'Live data':'Saved snapshot'}: Open-Meteo<br>Updated ${fmtFull(FETCHED)}<br>Signed in as ${esc(r==='guest'?'Guest':r==='admin'?'Administrator':'Registered user')}</div></aside>
   <div class="main"><header class="top"><h1>${TITLES[v]}</h1><div class="top-r">
   ${showSearch?placeSearch():''}
+  <select data-chg="scale" aria-label="Air quality index scale" style="width:auto" title="Which index to show">${Object.values(SCALES).map(x=>`<option value="${x.id}" ${x===SC?'selected':''}>${x.name}</option>`).join('')}</select>
   ${showLoc?`<select data-chg="loc" aria-label="Location" style="width:auto;min-width:180px">${locs.map(id=>`<option value="${id}" ${id===curLoc()?'selected':''}>${esc(city(id).name)}</option>`).join('')}</select>`:''}
   ${r==='user'?`<a class="btn ghost bell" href="#alerts" aria-label="Notifications">${ico('bell').replace('<svg','<svg width="20" height="20"')}${unread?`<b>${unread}</b>`:''}</a>`:''}
   ${r==='guest'?`<button class="btn sm" data-act="signin">Sign in / Register</button>`:`<span class="small muted">${esc(u.name)}</span><button class="btn ghost sm" data-act="logout">${ico('out').replace('<svg','<svg width="16" height="16"')}Sign out</button>`}
-  </div></header><main class="content">${body}</main>
-  <footer class="small muted" style="padding:0 clamp(16px,3vw,32px) 28px;max-width:1240px">Air quality: <a href="https://atmosphere.copernicus.eu/">CAMS ENSEMBLE</a> (Copernicus Atmosphere Monitoring Service). Weather and <a href="https://www.globalfloods.eu/">GloFAS</a> river discharge. All via <a href="https://open-meteo.com/">Open-Meteo</a>, updated ${fmtFull(FETCHED)}. District boundaries: <a href="https://www.geoboundaries.org/">geoBoundaries</a> (CC BY 3.0). Place names: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Check-ins marked “sample” are demo data. Advice is general guidance; follow official warnings in a flood.</footer></div></div>`;
+  </div></header><main class="content">${!LIVE&&Date.now()-FETCHED>6*HOUR?`<div class="banner">Live data couldn't be loaded, so you're seeing the saved snapshot from ${fmtFull(FETCHED)} (${Math.round((Date.now()-FETCHED)/HOUR/24*10)/10} days old). Check your connection and reload.</div>`:''}${body}</main>
+  <footer class="small muted" style="padding:0 clamp(16px,3vw,32px) 28px;max-width:1240px">Air quality: <a href="https://atmosphere.copernicus.eu/">CAMS ENSEMBLE</a> (Copernicus Atmosphere Monitoring Service). Weather and <a href="https://www.globalfloods.eu/">GloFAS</a> river discharge. All via <a href="https://open-meteo.com/">Open-Meteo</a>, updated ${fmtFull(FETCHED)}. District boundaries: <a href="https://www.geoboundaries.org/">geoBoundaries</a> (CC BY 3.0). Place names: <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). Malaysia API is computed from PM2.5 with the DOE sub-index formula (the DOE uses a 24-hour average; AirWise uses the latest hourly value, so it reacts faster). Check-ins marked “sample” are demo data and don't affect risk scores. <b>Prototype:</b> accounts and health profiles are stored only in this browser and are not secure. Advice is general guidance; follow official warnings in a flood.</footer></div></div>`;
 }
 
 /* ============ auth ============ */
@@ -522,10 +641,11 @@ function vAuth(){
    <rect x="0" y="120" width="800" height="180" fill="url(#hz)"/></svg>`;
   return`<div class="auth"><section class="auth-art"><div class="brand" style="padding:0">${LOGO}AirWise</div>
    <h1>Know the air before you step outside.</h1>
-   <p>AI-powered air quality forecasts for Malaysian cities, with activity advice tuned to your health profile.</p>
+   <p>Air quality and flood-risk forecasts for Malaysian cities, with activity advice tuned to your health profile.</p>
    <div class="scale" style="max-width:380px">${CATS.map(c=>`<div style="background:${c.c}"></div>`).join('')}</div>${city}</section>
    <div class="auth-form"><form data-form="${reg?'register':'login'}" novalidate>
     <div class="tabs"><button type="button" class="${reg?'':'on'}" data-act="authtab" data-v="login">Sign in</button><button type="button" class="${reg?'on':''}" data-act="authtab" data-v="register">Create account</button></div>
+    <div class="banner small"><b>Prototype for demonstration.</b> Accounts are kept only in this browser with no real security. Use the demo accounts, and don't enter a real password or real health information.</div>
     <h2 style="font-size:26px">${reg?'Create your account':'Welcome back'}</h2>
     ${reg?`<label class="f">Full name<input type="text" name="name" autocomplete="name" required></label>`:''}
     <label class="f">Email<input type="email" name="email" autocomplete="email" required></label>
@@ -545,15 +665,16 @@ function vDashboard(){
   const recs=recommend(cid,p).filter(x=>!x.act.indoor);
   const pref=p?.acts||['walk','run','picnic'];
   recs.sort((x,y)=>(pref.includes(y.act.id)-pref.includes(x.act.id))||STO[x.status]-STO[y.status]);
-  const arc=Math.min(a/300,1)*490;
+  const arc=Math.min(D(a)/300,1)*490;
   const feedOff=!S.sources[0].active;
   return`${feedOff?`<div class="banner">The live air-quality feed is paused by the administrator. Showing the last available reading.</div>`:''}
   ${role()==='guest'?`<div class="banner info">You're browsing as a guest. <a href="#" data-act="signin">Sign in</a> to get recommendations tuned to your health, saved locations and alerts.</div>`:''}
   <section class="hero" style="--k:${k.c}">
-   <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="78" class="trk"/><circle cx="100" cy="100" r="78" class="arc" stroke="${k.c}" stroke-dasharray="${arc} 490" transform="rotate(-90 100 100)"/></svg><div class="ring-n"><b>${a}</b><span>US AQI</span></div></div>
+   <div class="ring"><svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="78" class="trk"/><circle cx="100" cy="100" r="78" class="arc" stroke="${k.c}" stroke-dasharray="${arc} 490" transform="rotate(-90 100 100)"/></svg><div class="ring-n"><b>${D(a)}</b><span>${SC.name}</span></div></div>
    <div><div class="muted">${esc(c.name)}, ${esc(c.state)} · updated ${fmtH(NOW)} today</div><h2>${k.name}</h2><p style="margin:0;max-width:60ch">${k.msg}</p>
+   ${a>100&&D(a)<=100?`<p style="margin:10px 0 0;font-weight:600">PM2.5 is ${P.pm25.toFixed(1)} µg/m³, above Malaysia's own 24-hour standard of 35 µg/m³. AirWise's advice uses these stricter health levels, so it may be more cautious than the API category.</p>`:''}
    ${grp==='Sensitive'&&a>50?`<p style="margin:10px 0 0;font-weight:600">Your profile puts you in the sensitive group, so your thresholds are stricter.</p>`:''}
-   <div class="scale">${CATS.map(x=>`<div style="background:${x.c};${x===k?'outline:2px solid var(--ink);outline-offset:1px':''}"></div>`).join('')}</div><div class="scale-l"><span>0</span><span>50</span><span>100</span><span>150</span><span>200</span><span>300</span><span>500</span></div></div>
+   <div class="scale">${CATS.map(x=>`<div style="background:${x.c};${x===k?'outline:2px solid var(--ink);outline-offset:1px':''}"></div>`).join('')}</div><div class="scale-l">${SC.ticks.map(t=>`<span>${t}</span>`).join('')}</div></div>
   </section>
   ${u&&role()==='user'&&!(S.checkins||[]).some(x=>x.uid===u.id&&dayKey(x.time)===dayKey(Date.now()))?`<div class="banner info row between"><span>You haven't done today's check-in yet. It takes under a minute and shows your neighbours what conditions are like.</span><a class="btn sm" href="#checkin">Check in now</a></div>`:''}
   ${(()=>{const hd=homeDistrict();if(!hd)return'';const z=dZone(hd);return`<div class="card row between"><div><div class="small muted">My area</div><h3 style="margin:2px 0 0">${prof(me())?.place?esc(prof(me()).place.n)+' · ':''}${esc(hd.name)}, ${esc(hd.state)}</h3></div><div class="row">${catPill(z.a)}${zPill(z.flood,'Flood: '+FLOOD[z.flood])}<a class="btn ghost sm" href="#map" data-act="mapcity2" data-v="${hd.id}">View on map</a></div></div>`})()}
@@ -563,7 +684,7 @@ function vDashboard(){
    <div class="g3" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px">${[0,1,2].map(d=>{const f=floodScore(cid,d);return`<div class="tile"><div class="l">${['Today','Tomorrow',fmtD(NOW+48*HOUR)][d]}</div><div class="v">${FLOOD[f.level]}<small>${f.score}/100</small></div><div class="bar"><i style="width:${f.score}%;background:${ZONES[f.level].c}"></i></div><div class="small muted" style="margin-top:6px">${Math.round(f.next)} mm rain expected</div></div>`}).join('')}</div>
    ${floodScore(cid,0).boost?`<p class="small" style="margin:10px 0 0">Today's level includes community check-ins reporting flooding nearby.</p>`:''}</div>
   <div class="card"><div class="row between"><h3 style="margin:0">Next 24 hours</h3><a href="#forecast" class="small">Full forecast</a></div>
-   <div class="strip" style="margin-top:12px">${fc.map(f=>{const kk=cat(f.aqi);return`<div class="hr" style="--k:${kk.c};--t:${kk.t}" title="${kk.name}"><span>${fmtH(f.time)}</span><b>${f.aqi}</b></div>`}).join('')}</div></div>
+   <div class="strip" style="margin-top:12px">${fc.map(f=>{const kk=cat(f.aqi);return`<div class="hr" style="--k:${kk.c};--t:${kk.t}" title="${kk.name}"><span>${fmtH(f.time)}</span><b>${D(f.aqi)}</b></div>`}).join('')}</div></div>
   <div class="g2">
    <div class="card"><h3>Pollutants</h3><div class="g3" style="gap:10px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">${POLS.map(([key,l,un,lim,dp])=>{const v=P[key],pc=Math.min(100,v/lim*100);return`<div class="tile"><div class="l">${l}</div><div class="v">${v.toFixed(dp)}<small>${un}</small></div><div class="bar"><i style="width:${pc}%;background:${pc>100?'var(--bad)':pc>66?'var(--warn)':'var(--go)'}"></i></div></div>`}).join('')}</div>
    <p class="small muted" style="margin:10px 0 0">Bars compare each reading with the WHO guideline (24-hour; ozone 8-hour).</p></div>
@@ -578,7 +699,7 @@ function vDashboard(){
    ${recs.slice(0,4).map(recRow).join('')}</div>`;
 }
 function recRow(r,i,arr,withFb){
-  return`<div class="rec"><div><h4>${esc(r.act.name)}</h4><div class="small muted">${intOf(r.act)} intensity${r.rule?` · ${r.group} thresholds: go ≤ ${r.rule.go}, caution ≤ ${r.rule.caution}`:''}</div>
+  return`<div class="rec"><div><h4>${esc(r.act.name)}</h4><div class="small muted">${intOf(r.act)} intensity${r.rule?` · ${r.group} thresholds: go ≤ ${SC.short} ${D(r.rule.go)}, caution ≤ ${D(r.rule.caution)}`:''}</div>
    <p style="margin:6px 0 2px">${esc(r.advice)} ${r.extra?`<b>${esc(r.extra)}</b>`:''}</p><div class="small"><b>Best time:</b> ${esc(r.window)}</div>
    ${withFb?`<div class="row" style="margin-top:8px"><button class="btn ghost sm" data-act="fb" data-a="${r.act.id}" data-r="1">Helpful</button><button class="btn ghost sm" data-act="fb" data-a="${r.act.id}" data-r="0">Not helpful</button></div>`:''}</div>
    <div>${stPill(r.status)}</div></div>`;
@@ -586,23 +707,24 @@ function recRow(r,i,arr,withFb){
 function vForecast(){
   const cid=curLoc(),s=DATA[cid],fc=forecast(cid),past=[];
   for(let j=HIST-24;j<HIST;j++)past.push({t:s.time[j],v:aqi(s.pm[j])});
-  const fpts=[{t:NOW,v:nowAqi(cid)},...fc.map(f=>({t:f.time,v:f.aqi}))],cams=[{t:NOW,v:nowAqi(cid)},...fc.map((f,k)=>({t:f.time,v:aqi(s.pm[HIST+k])}))];
-  AFTER.push(()=>lineChart('fcChart',{series:[{pts:fpts,color:'var(--pri)'},{pts:past,color:'var(--muted)',w:2},{pts:cams,color:'#c2410c',w:1.6,dash:true}],band:fc.map(f=>({t:f.time,lo:f.lo,hi:f.hi})),now:NOW,
-    tip:(p,k)=>{const f=fc[k-1];return f?`<b>${dayLabel(f.time)} ${fmtH(f.time)}</b><br>AQI ${f.aqi} · ${cat(f.aqi).name}<br>Likely range ${f.lo}–${f.hi}<br>PM2.5 ${f.pm.toFixed(1)} µg/m³<br>CAMS forecast: AQI ${cams[k].v}`:`<b>Now</b><br>AQI ${p.v}`}}));
+  const alt=useModel()?camsForecast(cid):modelForecast(cid),altName=useModel()?'CAMS forecast':'AirWise model';
+  const fpts=[{t:NOW,v:nowAqi(cid)},...fc.map(f=>({t:f.time,v:f.aqi}))],apts=[{t:NOW,v:nowAqi(cid)},...alt.map(f=>({t:f.time,v:f.aqi}))];
+  AFTER.push(()=>lineChart('fcChart',{series:[{pts:fpts,color:'var(--pri)'},{pts:past,color:'var(--muted)',w:2},{pts:apts,color:'#c2410c',w:1.6,dash:true}],band:useModel()?fc.map(f=>({t:f.time,lo:f.lo,hi:f.hi})):null,now:NOW,
+    tip:(p,k)=>{const f=fc[k-1];return f?`<b>${dayLabel(f.time)} ${fmtH(f.time)}</b><br>${SC.short} ${D(f.aqi)} · ${cat(f.aqi).name}${f.lo!==f.hi?`<br>Likely range ${D(f.lo)}–${D(f.hi)}`:''}<br>PM2.5 ${f.pm.toFixed(1)} µg/m³<br>${altName}: ${SC.short} ${D(apts[k].v)}`:`<b>Now</b><br>${SC.short} ${p.v}`}}));
   const n24=fc.slice(0,24),pk=n24.reduce((m,f)=>f.aqi>m.aqi?f:m),lw=n24.reduce((m,f)=>f.aqi<m.aqi?f:m);
   const days=[0,1,2].map(d=>fc.slice(d*24,d*24+24));
   const md=MODEL;
   const rows=days[UI.fcDay];
-  return`<div class="card"><div class="row between"><h3 style="margin:0">${esc(city(cid).name)}: predicted AQI</h3><span class="small muted">Model v${S.models.find(m=>m.active).version} · typical error ±${md.maeAqi.toFixed(0)} AQI</span></div>
-   <div class="row small muted" style="margin:6px 0 8px;gap:18px"><span><span class="dot" style="background:var(--muted)"></span> Observed (last 24 h)</span><span><span class="dot" style="background:var(--pri)"></span> AI forecast</span><span><span class="dot" style="background:var(--pri);opacity:.3"></span> Likely range</span><span><span class="dot" style="background:#c2410c"></span> CAMS forecast (for comparison)</span></div>
+  return`<div class="card"><div class="row between"><h3 style="margin:0">${esc(city(cid).name)}: forecast ${SC.name}</h3><span class="small muted">${useModel()?`AirWise model v${S.models.find(m=>m.active).version} · typical error a day ahead ±${err24().toFixed(1)} µg/m³ PM2.5`:'Source: CAMS forecast (Copernicus Atmosphere Monitoring Service)'}</span></div>
+   <div class="row small muted" style="margin:6px 0 8px;gap:18px"><span><span class="dot" style="background:var(--muted)"></span> Observed (last 24 h)</span><span><span class="dot" style="background:var(--pri)"></span> ${SRC_NAME()}</span>${useModel()?'<span><span class="dot" style="background:var(--pri);opacity:.3"></span> Likely range (measured error at each lead time)</span>':''}<span><span class="dot" style="background:#c2410c"></span> ${altName} (for comparison)</span></div>
    ${fig('fcChart')}</div>
   <div class="g4">
-   <div class="card kpi"><div class="small muted">Peak in next 24 h</div><div class="v">${pk.aqi}</div><div class="small">${dayLabel(pk.time)} ${fmtH(pk.time)} · ${cat(pk.aqi).name}</div></div>
-   <div class="card kpi"><div class="small muted">Cleanest hour</div><div class="v">${lw.aqi}</div><div class="small">${dayLabel(lw.time)} ${fmtH(lw.time)} · ${cat(lw.aqi).name}</div></div>
-   ${days.slice(0,2).map((d,i)=>{const av=aqi(avg(d.map(f=>f.pm)));return`<div class="card kpi"><div class="small muted">${i?'Day after':'Next 24 h'} average</div><div class="v">${av}</div><div class="small">${cat(av).name}</div></div>`}).join('')}
+   <div class="card kpi"><div class="small muted">Peak in next 24 h</div><div class="v">${D(pk.aqi)}</div><div class="small">${dayLabel(pk.time)} ${fmtH(pk.time)} · ${cat(pk.aqi).name}</div></div>
+   <div class="card kpi"><div class="small muted">Cleanest hour</div><div class="v">${D(lw.aqi)}</div><div class="small">${dayLabel(lw.time)} ${fmtH(lw.time)} · ${cat(lw.aqi).name}</div></div>
+   ${days.slice(0,2).map((d,i)=>{const av=aqi(avg(d.map(f=>f.pm)));return`<div class="card kpi"><div class="small muted">${i?'Day after':'Next 24 h'} average</div><div class="v">${D(av)}</div><div class="small">${cat(av).name}</div></div>`}).join('')}
   </div>
   <div class="card"><div class="row between"><h3 style="margin:0">Hour by hour</h3><div class="tabs">${days.map((d,i)=>`<button class="${i===UI.fcDay?'on':''}" data-act="fcday" data-v="${i}">${['Next 24 h','24–48 h','48–72 h'][i]}</button>`).join('')}</div></div>
-   <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Time</th><th>AQI</th><th class="n">PM2.5 (µg/m³)</th><th class="n">Temp (°C)</th><th class="n">Humidity</th><th class="n">Wind (m/s)</th><th class="n">Rain (mm)</th></tr></thead>
+   <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Time</th><th>${SC.short}</th><th class="n">PM2.5 (µg/m³)</th><th class="n">Temp (°C)</th><th class="n">Humidity</th><th class="n">Wind (m/s)</th><th class="n">Rain (mm)</th></tr></thead>
    <tbody>${rows.map(f=>`<tr><td style="white-space:nowrap">${dayLabel(f.time)} ${fmtH(f.time)}</td><td>${catPill(f.aqi)}</td><td class="n">${f.pm.toFixed(1)}</td><td class="n">${f.temp}</td><td class="n">${f.hum}%</td><td class="n">${f.wind}</td><td class="n">${f.rain}</td></tr>`).join('')}</tbody></table></div></div>
   <div class="card"><div class="row between"><h3 style="margin:0">Flood risk forecast</h3><span class="small muted">Score out of 100 · levels set by the admin</span></div>
    <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>Day</th><th>Level</th><th class="n">River discharge (m³/s)</th><th class="n">Higher than % of days since 1995</th><th class="n">Rain forecast that day (mm)</th><th class="n">Community reports</th><th class="n">Score</th></tr></thead>
@@ -622,7 +744,7 @@ function vActivities(){
    <div class="small muted">Tuned for: <b>${grp} group</b>${why.length?` (${esc(why.join(', '))})`:''}. ${u?'<a href="#profile">Edit health profile</a>':'Sign in to personalise.'}</div></div>
    <div class="tabs"><button class="${UI.actFilter==='all'?'on':''}" data-act="actf" data-v="all">All</button>${u?`<button class="${UI.actFilter==='pref'?'on':''}" data-act="actf" data-v="pref">My activities</button>`:''}<button class="${UI.actFilter==='out'?'on':''}" data-act="actf" data-v="out">Outdoor only</button></div></div>
    ${recs.length?recs.map((r,i,arr)=>recRow(r,i,arr,!!u)).join(''):'<div class="empty" style="margin-top:14px">No activities match. Add preferred activities in your health profile.</div>'}</div>
-   <p class="small muted" style="margin:0">Best times come from the AI forecast for the next 24 hours (6 am–10 pm). Thresholds are set by the administrator in Recommendation rules. This is general guidance, not medical advice.</p>`;
+   <p class="small muted" style="margin:0">Best times come from the ${SRC_NAME()} for the next 24 hours (6 am–10 pm). Thresholds are set by the administrator in Recommendation rules. This is general guidance, not medical advice.</p>`;
 }
 function vLocations(){
   const u=me(),saved=u?(S.saved[u.id]||[]):[],q=UI.locQ.toLowerCase();
@@ -634,16 +756,16 @@ function vLocations(){
    const sp=fc.map((f,i)=>`${(i/23*200).toFixed(1)},${(40-f.aqi/Math.max(mx,100)*36).toFixed(1)}`).join(' ');
    return`<div class="card loc" style="border-top:5px solid ${k.c}"><div class="row between"><div><b>${esc(c.name)}</b><div class="small muted">${esc(c.state)}</div></div>
     ${u?`<button class="btn ghost sm" data-act="save" data-v="${c.id}" aria-pressed="${saved.includes(c.id)}">${saved.includes(c.id)?'Saved':'Save'}</button>`:''}</div>
-    <div class="row"><span class="big">${a}</span><span class="small" style="font-weight:600">${k.name}</span></div>
+    <div class="row"><span class="big">${D(a)}</span><span class="small" style="font-weight:600">${k.name}</span></div>
     <svg viewBox="0 0 200 44" style="width:100%;height:44px" preserveAspectRatio="none" aria-label="Next 24 hours"><polyline points="${sp}" fill="none" stroke="${k.c}" stroke-width="2.2" vector-effect="non-scaling-stroke"/></svg>
-    <div class="row between small muted"><span>Next 24 h peak: ${Math.max(...fc.map(f=>f.aqi))}</span><button class="btn sm" data-act="view" data-v="${c.id}">View</button></div></div>`}).join('')||'<div class="empty">No locations match your search.</div>'}</div>`;
+    <div class="row between small muted"><span>Next 24 h peak: ${D(Math.max(...fc.map(f=>f.aqi)))}</span><button class="btn sm" data-act="view" data-v="${c.id}">View</button></div></div>`}).join('')||'<div class="empty">No locations match your search.</div>'}</div>`;
 }
 function vTrends(){
   const cid=curLoc(),s=DATA[cid],n=UI.trDays*24,from=HIST-n;
   const pts=[];for(let j=from;j<HIST;j++)pts.push({t:s.time[j],v:aqi(s.pm[j])});
   const series=[{pts,color:'var(--pri)',w:1.8}];
   if(UI.trCmp&&UI.trCmp!==cid){const s2=DATA[UI.trCmp],p2=[];for(let j=from;j<HIST;j++)p2.push({t:s2.time[j],v:aqi(s2.pm[j])});series.push({pts:p2,color:'#c2410c',w:1.6,dash:true})}
-  AFTER.push(()=>lineChart('trChart',{series,tip:(p,k)=>`<b>${fmtD(p.t)} ${fmtH(p.t)}</b><br>${esc(city(cid).name)}: AQI ${p.v}${series[1]?`<br>${esc(city(UI.trCmp).name)}: AQI ${series[1].pts[k].v}`:''}`}));
+  AFTER.push(()=>lineChart('trChart',{series,tip:(p,k)=>`<b>${fmtD(p.t)} ${fmtH(p.t)}</b><br>${esc(city(cid).name)}: ${SC.short} ${p.v}${series[1]?`<br>${esc(city(UI.trCmp).name)}: ${SC.short} ${D(series[1].pts[k].v)}`:''}`}));
   const daily={};for(let j=from;j<HIST;j++){const k=dayKey(s.time[j]);(daily[k]=daily[k]||{t:s.time[j],v:[]}).v.push(s.pm[j])}
   const dl=Object.values(daily).map(d=>({t:d.t,a:aqi(avg(d.v))}));
   const counts=CATS.map(()=>0);pts.forEach(p=>counts[CATS.indexOf(cat(p.v))]++);
@@ -651,11 +773,11 @@ function vTrends(){
   return`<div class="card"><div class="row between"><div class="tabs">${[7,14,30].map(d=>`<button class="${UI.trDays===d?'on':''}" data-act="trdays" data-v="${d}">${d} days</button>`).join('')}</div>
    <label class="row small" style="gap:8px">Compare with<select data-chg="trcmp" style="width:auto;min-width:170px"><option value="">None</option>${CITIES.filter(c=>c.id!==cid).map(c=>`<option value="${c.id}" ${UI.trCmp===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label></div>
    <div class="row small muted" style="margin:10px 0 6px;gap:18px"><span><span class="dot" style="background:var(--pri)"></span> ${esc(city(cid).name)}</span>${series[1]?`<span><span class="dot" style="background:#c2410c"></span> ${esc(city(UI.trCmp).name)}</span>`:''}</div>${fig('trChart')}</div>
-  <div class="g4"><div class="card kpi"><div class="small muted">Average AQI</div><div class="v">${Math.round(avg(vs))}</div></div>
-   <div class="card kpi"><div class="small muted">Highest hour</div><div class="v">${mx}</div><div class="small">${fmtD(mxp.t)} ${fmtH(mxp.t)}</div></div>
-   <div class="card kpi"><div class="small muted">Lowest hour</div><div class="v">${Math.min(...vs)}</div></div>
-   <div class="card kpi"><div class="small muted">Hours above 100</div><div class="v">${vs.filter(v=>v>100).length}</div><div class="small">of ${vs.length}</div></div></div>
-  <div class="g2"><div class="card"><h3>Daily average AQI</h3>${dl.slice(-14).map(d=>{const k=cat(d.a);return`<div class="hbar"><span>${fmtD(d.t)}</span><div class="b" style="width:${Math.min(100,d.a/200*100)}%;background:${k.c}"></div><b class="n">${d.a}</b></div>`}).join('')}${dl.length>14?'<p class="small muted">Showing the latest 14 days.</p>':''}</div>
+  <div class="g4"><div class="card kpi"><div class="small muted">Average ${SC.short}</div><div class="v">${D(Math.round(avg(vs)))}</div></div>
+   <div class="card kpi"><div class="small muted">Highest hour</div><div class="v">${D(mx)}</div><div class="small">${fmtD(mxp.t)} ${fmtH(mxp.t)}</div></div>
+   <div class="card kpi"><div class="small muted">Lowest hour</div><div class="v">${D(Math.min(...vs))}</div></div>
+   <div class="card kpi"><div class="small muted">Hours above ${SC.short} 100</div><div class="v">${vs.filter(v=>D(v)>100).length}</div><div class="small">of ${vs.length}</div></div></div>
+  <div class="g2"><div class="card"><h3>Daily average ${SC.short}</h3>${dl.slice(-14).map(d=>{const k=cat(d.a);return`<div class="hbar"><span>${fmtD(d.t)}</span><div class="b" style="width:${Math.min(100,D(d.a)/200*100)}%;background:${k.c}"></div><b class="n">${D(d.a)}</b></div>`}).join('')}${dl.length>14?'<p class="small muted">Showing the latest 14 days.</p>':''}</div>
    <div class="card"><h3>Time spent in each category</h3><div class="dist">${counts.map((n,i)=>n?`<div style="width:${n/pts.length*100}%;background:${CATS[i].c}" title="${CATS[i].name}"></div>`:'').join('')}</div>
    <table style="margin-top:12px"><tbody>${counts.map((n,i)=>n?`<tr><td><span class="dot" style="background:${CATS[i].c}"></span> ${CATS[i].name}</td><td class="n">${n} h</td><td class="n">${(n/pts.length*100).toFixed(0)}%</td></tr>`:'').join('')}</tbody></table></div></div>`;
 }
@@ -663,14 +785,14 @@ function vAlerts(){
   const u=me(),als=S.alerts.filter(a=>a.uid===u.id),ns=S.notifs.filter(n=>n.uid===u.id);
   return`<div class="g2"><div class="card"><h3>Create an alert</h3><form data-form="alert" class="loc" style="gap:14px">
     <label class="f">Location<select name="loc">${CITIES.map(c=>`<option value="${c.id}" ${c.id===curLoc()?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
-    <label class="f">Alert type<select name="type" data-chg="altype"><option value="air">Air quality (AQI)</option><option value="flood">Flood risk</option></select></label>
-    <div class="thr-air loc" style="gap:10px"><label class="f">Notify me when AQI is above<input type="number" name="thr" min="10" max="500" value="${groupOf(prof(u))==='Sensitive'?100:150}"></label>
-    <div class="row small">${[50,100,150,200].map(v=>`<button type="button" class="btn ghost sm" data-act="thr" data-v="${v}">${v} · ${cat(v).name}</button>`).join('')}</div></div>
+    <label class="f">Alert type<select name="type" data-chg="altype"><option value="air">Air quality (${SC.short})</option><option value="flood">Flood risk</option></select></label>
+    <div class="thr-air loc" style="gap:10px"><label class="f">Notify me when ${SC.name} is above<input type="number" name="thr" min="10" max="500" value="${D(groupOf(prof(u))==='Sensitive'?100:150)}"></label>
+    <div class="row small">${SC.alertBtns.map(v=>`<button type="button" class="btn ghost sm" data-act="thr" data-v="${v}">${v} · ${catD(v).name}</button>`).join('')}</div></div>
     <div class="thr-flood" hidden><label class="f">Notify me when flood risk reaches<select name="flv"><option value="1">Moderate</option><option value="2" selected>High</option><option value="3">Severe</option></select></label></div>
-    <label class="f">Trigger on<select name="mode"><option value="forecast">Forecast (AQI: next 24 hours, flood: next 3 days)</option><option value="current">Current conditions only</option></select></label>
+    <label class="f">Trigger on<select name="mode"><option value="forecast">Forecast (air: next 24 hours, flood: next 3 days)</option><option value="current">Current conditions only</option></select></label>
     <button class="btn" type="submit">Add alert</button></form></div>
    <div class="card"><div class="row between"><h3 style="margin:0">My alerts</h3><button class="btn ghost sm" data-act="check">Check now</button></div>
-    ${als.length?`<div class="scroll"><table class="stack" style="margin-top:10px"><thead><tr><th>Location</th><th>Rule</th><th>Status</th><th></th></tr></thead><tbody>${als.map(a=>`<tr><td>${esc(city(a.loc).name)}</td><td>${a.type==='flood'?`Flood risk ${FLOOD[a.thr]} or worse`:`AQI &gt; ${a.thr}`} (${a.mode==='forecast'?'forecast':'current'})</td><td>${a.active?'<span class="pill st-go">Active</span>':'<span class="pill st-caution">Paused</span>'}</td>
+    ${als.length?`<div class="scroll"><table class="stack" style="margin-top:10px"><thead><tr><th>Location</th><th>Rule</th><th>Status</th><th></th></tr></thead><tbody>${als.map(a=>`<tr><td>${esc(city(a.loc).name)}</td><td>${a.type==='flood'?`Flood risk ${FLOOD[a.thr]} or worse`:`${SC.short} &gt; ${D(a.thr)}`} (${a.mode==='forecast'?'forecast':'current'})</td><td>${a.active?'<span class="pill st-go">Active</span>':'<span class="pill st-caution">Paused</span>'}</td>
      <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="altog" data-v="${a.id}">${a.active?'Pause':'Resume'}</button><button class="btn danger sm" data-act="aldel" data-v="${a.id}">Delete</button></div></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty" style="margin-top:12px">No alerts yet. Create one to be notified before air quality gets worse.</div>'}
     <p class="small muted">Delivery: ${prof(u)?.notify==='email'?'email (simulated) and in-app':'in-app'}. Change this in your health profile.</p></div></div>
   <div class="card"><div class="row between"><h3 style="margin:0">Notifications</h3>${ns.some(n=>!n.read)?'<button class="btn ghost sm" data-act="readall">Mark all as read</button>':''}</div>
@@ -685,6 +807,7 @@ function vProfile(){
     <div class="f"><b class="small">Age group</b><div class="checks">${[['child','Under 12'],['adult','12–64'],['senior','65 and over']].map(([v,l])=>`<label><input type="radio" name="age" value="${v}" ${p.age===v?'checked':''}>${l}</label>`).join('')}</div></div>
     <div class="f"><b class="small">Health conditions</b><div class="checks">${CONDS.map(([v,l])=>`<label><input type="checkbox" name="cond" value="${v}" ${p.cond.includes(v)?'checked':''}>${l}</label>`).join('')}</div></div>
     <div class="checks"><label><input type="checkbox" name="kids" ${p.kids?'checked':''}>Children live in my household</label></div>
+    <div class="banner small">Prototype: this profile is saved only in this browser and is not protected. Don't enter real medical information.</div>
     <div class="banner info small">You are currently in the <b>${groupOf(p)}</b> group. Anyone under 12, over 65, or with a listed condition uses the stricter sensitive-group thresholds.</div></div>
    <div class="card loc" style="gap:16px"><h3 style="margin:0">Preferences</h3>
     <div class="f"><b class="small">Activities I do</b><div class="checks">${ACTS.map(a=>`<label><input type="checkbox" name="acts" value="${a.id}" ${p.acts.includes(a.id)?'checked':''}>${esc(a.name)}</label>`).join('')}</div></div>
@@ -733,7 +856,7 @@ function dFlood(d,day=0){
   const score=Math.min(100,Math.round(pR+pN+boost)),t=S.floodT;
   return{score,q,pct,next,boost,level:score<t[0]?0:score<t[1]?1:score<t[2]?2:3};
 }
-function dZone(d){const a=dAqi(d),f=dFlood(d),rs=d.cities.flatMap(c=>reports(c)),rl=rs.length?Math.round(avg(rs.map(x=>x.level))):null;
+function dZone(d){const a=dAqi(d),f=dFlood(d),rs=d.cities.flatMap(c=>reports(c)),real=realReports(rs),rl=real.length?Math.round(avg(real.map(x=>x.level))):null;
   return{a,f,rs,air:aqiZone(a),flood:f.level,comm:rl,combined:Math.max(aqiZone(a),f.level,rl??0)}}
 const nearestCity=d=>CITIES.reduce((m,c)=>Math.hypot(c.lat-d.lat,c.lng-d.lng)<Math.hypot(m.lat-d.lat,m.lng-d.lng)?c:m,CITIES[0]);
 const districtOfCity=cid=>DIST.find(d=>d.cities.includes(cid));
@@ -749,16 +872,16 @@ function quick(a,fl,p){
 function sidePanel(id){
   const d=dById(id);if(!d)return'<div class="empty">Tap a district on the map, or search for one.</div>';
   const z=dZone(d),p=prof(me()),qa=quick(z.a,z.flood,p),near=nearestCity(d),i=dIdx(d),home=p?.district===d.id;
-  const chips=Array.from({length:12},(_,k)=>{const j=Math.min(d.pm.length-1,i+k+1),a=aqi(d.pm[j]),kk=cat(a);return`<div class="hr" style="--k:${kk.c};--t:${kk.t};width:50px"><span>${fmtH((d.t0+j*3600)*1000)}</span><b>${a}</b></div>`}).join('');
+  const chips=Array.from({length:12},(_,k)=>{const j=Math.min(d.pm.length-1,i+k+1),a=aqi(d.pm[j]),kk=cat(a);return`<div class="hr" style="--k:${kk.c};--t:${kk.t};width:50px"><span>${fmtH((d.t0+j*3600)*1000)}</span><b>${D(a)}</b></div>`}).join('');
   const pl=UI.place&&DIST[UI.place.d]===d&&UI.place.kind!=='district'?UI.place:null;
   return`<div class="row between"><div><h3 style="margin:0;font-size:21px">${esc(pl?pl.n:d.name)}${home&&!pl?' <span class="pill st-go">My district</span>':''}</h3><div class="small muted">${pl?`${esc(d.name)} district, ${esc(d.state)} · readings are for the whole district`:esc(d.state)}</div></div>${zPill(z.combined)}</div>
    <table><tbody><tr><td>Air quality now</td><td>${catPill(z.a)}</td></tr><tr><td>PM2.5</td><td>${d.pm[i].toFixed(1)} µg/m³</td></tr>
    <tr><td>Flood risk today</td><td>${zPill(z.flood,FLOOD[z.flood]+' · '+z.f.score+'/100')}</td></tr>
    <tr><td>Nearest river</td><td>${Math.round(z.f.q).toLocaleString()} m³/s · higher than ${Math.round(z.f.pct)}% of days since ${d.cities.length?1995:2000}</td></tr>
    <tr><td>Rain, next 24 h</td><td>${Math.round(z.f.next)} mm</td></tr>
-   ${d.cities.length?`<tr><td>Check-ins today</td><td>${z.rs.length?`${z.rs.length} · mostly ${zPill(z.comm)}`:'None yet'}</td></tr>`:''}</tbody></table>
+   ${d.cities.length?`<tr><td>Check-ins today</td><td>${z.rs.length?`${z.rs.length}${z.comm!=null?` · mostly ${zPill(z.comm)}`:' <span class="small muted">(demo samples only, not counted)</span>'}`:'None yet'}</td></tr>`:''}</tbody></table>
    <div class="loc" style="gap:6px">${qa.map(x=>`<div class="small" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:10px;align-items:center"><span>${x.q}</span><span class="pill ${TONE[x.tone]}" style="white-space:normal;text-align:right;justify-self:end">${esc(x.ans)}</span></div>`).join('')}</div>
-   <div><div class="small muted" style="margin-bottom:6px">AQI, next 12 hours (CAMS forecast)</div><div class="strip">${chips}</div></div>
+   <div><div class="small muted" style="margin-bottom:6px">${SC.name}, next 12 hours (CAMS forecast)</div><div class="strip">${chips}</div></div>
    <div class="row">${me()&&role()==='user'&&(!home||(pl&&p?.place?.n!==pl.n))?`<button class="btn ghost sm" data-act="sethome" data-v="${d.id}">Set as my ${pl?'area':'district'}</button>`:''}<button class="btn sm" data-act="view" data-v="${near.id}">Full forecast: ${esc(near.name)}</button></div>`;
 }
 /* ============ place search (GeoNames, 21,000 Malaysian places) ============ */
@@ -800,7 +923,7 @@ function drawMap(){
    .attr('fill',d=>{const v=lv(d);return v==null?'#c3cdd0':ZONES[v].c}).attr('fill-opacity',.8).attr('stroke',land).attr('stroke-width',.7).attr('vector-effect','non-scaling-stroke')
    .attr('tabindex',0).attr('role','button').attr('aria-label',d=>{const v=lv(d);return`${d.name}, ${d.state}: ${v==null?'no reports':ZONES[v].name}`})
    .on('click',(e,d)=>selectDistrict(d.id)).on('keydown',(e,d)=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectDistrict(d.id)}})
-   .on('mousemove',(e,d)=>{const r=box.getBoundingClientRect(),v=lv(d);tip.innerHTML=`<b>${esc(d.name)}</b> · ${esc(d.state)}<br>AQI ${d._z.a} · ${cat(d._z.a).name}<br>Flood risk ${FLOOD[d._z.flood]}${v!=null?`<br>Overall: ${ZONES[v].name}`:''}`;tip.hidden=false;const x=e.clientX-r.left,y=e.clientY-r.top;tip.style.left=Math.min(x+14,W-tip.offsetWidth-6)+'px';tip.style.top=Math.max(6,y-tip.offsetHeight-10)+'px'})
+   .on('mousemove',(e,d)=>{const r=box.getBoundingClientRect(),v=lv(d);tip.innerHTML=`<b>${esc(d.name)}</b> · ${esc(d.state)}<br>${SC.short} ${D(d._z.a)} · ${cat(d._z.a).name}<br>Flood risk ${FLOOD[d._z.flood]}${v!=null?`<br>Overall: ${ZONES[v].name}`:''}`;tip.hidden=false;const x=e.clientX-r.left,y=e.clientY-r.top;tip.style.left=Math.min(x+14,W-tip.offsetWidth-6)+'px';tip.style.top=Math.max(6,y-tip.offsetHeight-10)+'px'})
    .on('mouseleave',()=>tip.hidden=true);
   const dots=g.append('g').style('pointer-events','none');
   if(L==='comm'||L==='combined')for(const c of CITIES){const [x,y]=proj([c.lng,c.lat]);reports(c.id).forEach(rp=>dots.append('circle').datum({x,y,dx:rp.dx,dy:rp.dy}).attr('fill',ZONES[rp.level].c).attr('stroke',land))}
@@ -833,7 +956,7 @@ function vMap(){
   const states=[...new Set(DIST.map(d=>d.state))].sort();
   AFTER.push(drawMap);
   return`<div class="card"><div class="row between"><div class="tabs">${[['combined','Overall danger'],['air','Air quality'],['flood','Flood risk'],['comm','Community check-ins']].map(([k,l])=>`<button class="${L===k?'on':''}" data-act="maplayer" data-v="${k}">${l}</button>`).join('')}</div>
-   <div class="legend">${ZONES.map((zz,i)=>`<span><span class="dot" style="background:${zz.c}"></span> ${['Green: good','Yellow: moderate','Orange: dangerous','Red: highly dangerous'][i]}</span>`).join('')}${L==='comm'?'<span><span class="dot" style="background:#c3cdd0"></span> Grey: no reports</span>':''}</div></div>
+   <div class="legend">${ZONES.map((zz,i)=>`<span><span class="dot" style="background:${zz.c}"></span> ${['Green: good','Yellow: moderate','Orange: dangerous','Red: highly dangerous'][i]}</span>`).join('')}${L==='comm'?'<span><span class="dot" style="background:#c3cdd0"></span> Grey: no real reports (sample dots are demo data)</span>':''}</div></div>
    <div class="row" style="margin-top:12px">${placeSearch()}${GEO_OK?'<button class="btn ghost sm" data-act="myloc">Use my location</button>':''}<div class="tabs">${[['all','All Malaysia'],['pen','Peninsular'],['east','Sabah and Sarawak'],['kv','Klang Valley']].map(([k,l])=>`<button data-act="mapview" data-v="${k}">${l}</button>`).join('')}${home?`<button data-act="mapview" data-v="${home}">My district</button>`:''}</div></div>
    <div class="map-wrap" style="margin-top:12px"><div><div class="mapbox" id="mapbox"><svg role="img" aria-label="District risk map of Malaysia"></svg><div class="mapzoom"><button data-act="mapzoom" data-v="in" aria-label="Zoom in">+</button><button data-act="mapzoom" data-v="out" aria-label="Zoom out">−</button></div><div class="tip" hidden></div></div>
     <p class="small muted" style="margin:6px 0 0">Scroll or pinch to zoom, drag to move, tap a district for details. Names appear as you zoom in. ${L==='combined'?'Overall danger is the worst of air quality, flood risk and today’s check-ins.':''}</p></div>
@@ -856,7 +979,7 @@ function vAdminReports(){
    ${vis.length?`<div class="dist" style="margin:14px 0">${cnt.map((n,i)=>n?`<div style="width:${n/vis.length*100}%;background:${ZONES[i].c}" title="${ZONES[i].name}"></div>`:'').join('')}</div>`:''}
    <div class="scroll"><table class="stack"><thead><tr><th>Time</th><th>User</th><th>Location</th><th>Answers</th><th>Colour</th><th>Status</th><th></th></tr></thead><tbody>
    ${all.map(x=>`<tr style="${x.hidden?'opacity:.55':''}"><td style="white-space:nowrap">${fmtH(x.time)}</td><td>${esc(x.name)}${x.sample?' <span class="small muted">(sample)</span>':''}</td><td>${esc(city(x.loc).name)}${x.area?`<div class="small muted">${esc(x.area)}</div>`:''}</td><td class="small">${esc(ansText(x))}</td><td>${zPill(x.level)}</td><td>${x.hidden?'<span class="pill st-avoid">Hidden</span>':'<span class="pill st-go">On map</span>'}</td><td><button class="btn ghost sm" data-act="rephide" data-v="${esc(x.id)}">${x.hidden?'Show':'Hide'}</button></td></tr>`).join('')||'<tr><td colspan="7" class="muted">No check-ins yet.</td></tr>'}</tbody></table></div>
-   <p class="small muted">Hide a report that looks false or abusive; hidden reports leave the map and no longer raise flood risk.</p></div>`;
+   <p class="small muted">Hide a report that looks false or abusive; hidden reports leave the map and no longer raise flood risk. Reports marked “sample” are demo data: they appear in lists and as dots on the map but never change flood scores or danger zones.</p></div>`;
 }
 function vAdminOverview(){
   const users=S.users.filter(u=>u.role==='user'),fb=S.feedback,sat=fb.length?fb.filter(f=>f.rating).length/fb.length*100:0,md=S.models.find(m=>m.active);
@@ -868,8 +991,8 @@ function vAdminOverview(){
    <div class="card kpi"><div class="small muted">Registered users</div><div class="v">${users.length}</div><div class="small">${users.filter(u=>u.status==='active').length} active</div></div>
    <div class="card kpi"><div class="small muted">Active alerts</div><div class="v">${S.alerts.filter(a=>a.active).length}</div><div class="small">${S.notifs.length} notifications sent</div></div>
    <div class="card kpi"><div class="small muted">Recommendation satisfaction</div><div class="v">${sat.toFixed(0)}%</div><div class="small">${fb.length} ratings</div></div>
-   <div class="card kpi"><div class="small muted">Model error (MAE)</div><div class="v">±${md.maeAqi.toFixed(1)}</div><div class="small">AQI points · v${md.version}</div></div></div>
-  <div class="g2"><div class="card"><h3>AQI by city right now</h3>${byCity.map(({c,a})=>`<div class="hbar"><span>${esc(c.name)}</span><div class="b" style="width:${Math.min(100,a/200*100)}%;background:${cat(a).c}"></div><b class="n">${a}</b></div>`).join('')}</div>
+   <div class="card kpi"><div class="small muted">Model error a day ahead</div><div class="v">±${err24().toFixed(1)}</div><div class="small">µg/m³ PM2.5 · v${md.version} · showing ${SRC_NAME()}</div></div></div>
+  <div class="g2"><div class="card"><h3>${SC.name} by city right now</h3>${byCity.map(({c,a})=>`<div class="hbar"><span>${esc(c.name)}</span><div class="b" style="width:${Math.min(100,D(a)/200*100)}%;background:${cat(a).c}"></div><b class="n">${D(a)}</b></div>`).join('')}</div>
    <div class="card"><h3>Recent feedback</h3>${fb.length?`<div class="scroll"><table class="stack"><thead><tr><th>User</th><th>Activity</th><th>Rating</th><th>Comment</th></tr></thead><tbody>${fb.slice().sort((a,b)=>b.time-a.time).slice(0,8).map(f=>`<tr><td>${esc(S.users.find(u=>u.id===f.uid)?.name||'—')}</td><td>${esc(act(f.act)?.name)}<div class="small muted">${esc(city(f.loc).name)}</div></td><td>${f.rating?'<span class="pill st-go">Helpful</span>':'<span class="pill st-avoid">Not helpful</span>'}</td><td>${esc(f.comment)||'<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">No feedback yet.</div>'}</div></div>
   <div class="g2"><div class="card"><h3>Most-used screens</h3>${views.length?views.map(([k,n])=>`<div class="hbar"><span>${esc(TITLES[k]||k)}</span><div class="b" style="width:${n/views[0][1]*100}%;background:var(--pri)"></div><b class="n">${n}</b></div>`).join(''):'<div class="empty">No usage recorded yet.</div>'}</div>
    <div class="card"><div class="row between"><h3 style="margin:0">Activity log</h3><button class="btn danger sm" data-act="reset">Reset demo data</button></div>
@@ -881,20 +1004,28 @@ function vAdminSources(){
   ${S.sources.map(s=>`<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.type)}</td><td class="small"><code>${esc(s.endpoint)}</code></td><td class="n">${s.interval} min</td><td class="n">${s.records.toLocaleString()}</td><td style="white-space:nowrap">${fmtFull(s.last)}</td>
    <td>${s.active?'<span class="pill st-go">Active</span>':'<span class="pill st-avoid">Paused</span>'}</td>
    <td><div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn ghost sm" data-act="sync" data-v="${s.id}" ${s.active?'':'disabled'}>Sync now</button><button class="btn ghost sm" data-act="srctog" data-v="${s.id}">${s.active?'Pause':'Activate'}</button></div></td></tr>`).join('')}</tbody></table></div>
-  <p class="small muted">These are the real Open-Meteo endpoints the update job reads; the page itself shows the data from the last run. Pausing the air-quality feed shows a notice on users' dashboards.</p></div>
-  <div class="card"><h3>Data pipeline</h3><div class="g4">${[['1. Collect','Hourly pollutants (CAMS), weather and rain for '+CITIES.length+' cities, daily river discharge (GloFAS), plus users\' check-ins'],['2. Clean','Range checks, gap filling, PM2.5 converted to US AQI, false check-ins hidden by admin'],['3. Predict','AI model forecasts AQI for 72 hours; flood model scores risk for 3 days'],['4. Recommend','Rules turn forecasts into daily-routine advice, alerts and the risk map']].map(([t,d])=>`<div class="tile"><b>${t}</b><div class="small muted" style="margin-top:4px">${d}</div></div>`).join('')}</div></div>`;
+  <p class="small muted">The page reads these Open-Meteo endpoints live every time it loads (currently: ${LIVE?'<b>live</b>':'<b>saved snapshot</b>, live fetch failed'}). If the live fetch fails it falls back to data.json / districts.json, which a GitHub Action refreshes weekly. Pausing the air-quality feed shows a notice on users' dashboards.</p></div>
+  <div class="card"><h3>Data pipeline</h3><div class="g4">${[['1. Collect','Hourly pollutants (CAMS), weather and rain for '+CITIES.length+' cities, daily river discharge (GloFAS), plus users\' check-ins'],['2. Clean','Range checks, gap filling, PM2.5 converted to Malaysia API (DOE) or US AQI, false check-ins hidden by admin'],['3. Predict','72-hour air quality forecast (CAMS by default, or the AirWise model); flood model scores risk for 3 days'],['4. Recommend','Rules turn forecasts into daily-routine advice, alerts and the risk map']].map(([t,d])=>`<div class="tile"><b>${t}</b><div class="small muted" style="margin-top:4px">${d}</div></div>`).join('')}</div></div>`;
 }
 function vAdminModel(){
   const md=S.models.find(m=>m.active),s=DATA[UI.btCity],act=[],pred=[];
   for(let j=HIST-72;j<HIST;j++){act.push({t:s.time[j],v:aqi(s.pm[j])});pred.push({t:s.time[j],v:aqi(dot(MODEL.w,feat(s,s.pm,j)))})}
-  AFTER.push(()=>lineChart('btChart',{series:[{pts:act,color:'var(--muted)',w:2},{pts:pred,color:'var(--pri)'}],tipOf:0,tip:(p,k)=>`<b>${fmtD(p.t)} ${fmtH(p.t)}</b><br>Actual AQI ${p.v}<br>Predicted ${pred[k].v}`}));
+  AFTER.push(()=>lineChart('btChart',{series:[{pts:act,color:'var(--muted)',w:2},{pts:pred,color:'var(--pri)'}],tipOf:0,tip:(p,k)=>`<b>${fmtD(p.t)} ${fmtH(p.t)}</b><br>Actual ${SC.short} ${p.v}<br>Predicted ${D(pred[k].v)}`}));
   return`<div class="g4">
    <div class="card kpi"><div class="small muted">Active version</div><div class="v">v${md.version}</div><div class="small">Trained ${fmtFull(md.trainedAt)}</div></div>
-   <div class="card kpi"><div class="small muted">Mean absolute error</div><div class="v">${md.mae.toFixed(2)}</div><div class="small">µg/m³ PM2.5 · ±${md.maeAqi.toFixed(1)} AQI</div></div>
-   <div class="card kpi"><div class="small muted">RMSE</div><div class="v">${md.rmse.toFixed(2)}</div><div class="small">µg/m³ on held-out data</div></div>
-   <div class="card kpi"><div class="small muted">R² score</div><div class="v">${md.r2.toFixed(3)}</div><div class="small">${md.nTrain.toLocaleString()} train / ${md.nTest.toLocaleString()} test rows</div></div></div>
+   <div class="card kpi"><div class="small muted">Error a day ahead</div><div class="v">±${err24().toFixed(2)}</div><div class="small">µg/m³ PM2.5, model fed its own predictions</div></div>
+   <div class="card kpi"><div class="small muted">Error one hour ahead</div><div class="v">±${md.mae.toFixed(2)}</div><div class="small">µg/m³ · ±${md.maeAqi.toFixed(1)} US AQI · RMSE ${md.rmse.toFixed(2)}</div></div>
+   <div class="card kpi"><div class="small muted">R² one hour ahead</div><div class="v">${md.r2.toFixed(3)}</div><div class="small">${md.nTrain.toLocaleString()} train / ${md.nTest.toLocaleString()} test rows</div></div></div>
+  ${(()=>{const hz=MODEL.hz||{},rows=LEADS.filter(h=>hz[h]),h24=hz[24];
+   const best=r=>Math.min(r.model,r.persist,r.daily),cell=(v,r)=>`<td class="n">${v===best(r)?'<b>':''}${v.toFixed(1)}${v===best(r)?'</b>':''}</td>`;
+   return`<div class="card"><div class="row between"><h3 style="margin:0">Forecast accuracy by lead time</h3><label class="row small" style="gap:8px">Forecast shown to users<select data-chg="fcsrc" style="width:auto"><option value="cams" ${useModel()?'':'selected'}>CAMS forecast (default)</option><option value="model" ${useModel()?'selected':''}>AirWise model</option></select></label></div>
+   <p class="small muted">Each test run starts from real data at a point in the held-out window (every 6 h), then the model feeds on its own predictions, exactly like the live 72-hour forecast. Numbers are mean absolute error in US AQI points; lower is better and the best in each row is bold. <b>Persistence</b> assumes the latest reading stays the same; <b>same hour, last day</b> repeats the reading from that hour on the most recent day.</p>
+   <div class="scroll"><table class="stack"><thead><tr><th>Lead time</th><th class="n">AirWise model</th><th class="n">Persistence</th><th class="n">Same hour, last day</th><th class="n">Test runs</th></tr></thead><tbody>
+   ${rows.map(h=>{const r=hz[h];return`<tr><td>+${h} h</td>${cell(r.model,r)}${cell(r.persist,r)}${cell(r.daily,r)}<td class="n">${r.n}</td></tr>`}).join('')||'<tr><td colspan="5" class="muted">The held-out window is too short; retrain with a longer window.</td></tr>'}</tbody></table></div>
+   ${h24?`<p style="margin:10px 0 0">${h24.model<Math.min(h24.persist,h24.daily)?'A day ahead the model beats both naive baselines.':'<b>A day ahead the model does not beat a naive baseline</b>, so the CAMS forecast is the safer one to show users.'}</p>`:''}
+   <p class="small muted" style="margin:8px 0 0">The CAMS forecast's own error can't be measured here: the Open-Meteo archive keeps CAMS analyses, not the forecasts issued at the time, and the app has no ground-station readings. CAMS is a full atmospheric model (weather, emissions, fires), so it is the default. Our model is trained on CAMS values, so it learns to imitate CAMS rather than the real air; a useful next step is to train it on DOE or OpenAQ station data as a local correction to CAMS.</p></div>`})()}
   <div class="g2"><div class="card"><h3>Retrain the model</h3><form data-form="retrain" class="loc" style="gap:14px">
-    <label class="f">Algorithm<select disabled><option>Ridge linear regression (autoregressive)</option></select></label>
+    <label class="f">Algorithm<select disabled aria-label="Algorithm"><option>Ridge linear regression (autoregressive)</option></select></label>
     <label class="f">Training window<select name="days">${[7,14,30].map(d=>`<option value="${d}" ${md.days===d?'selected':''}>Last ${d} days</option>`).join('')}</select></label>
     <p class="small muted" style="margin:0">Uses all ${CITIES.length} cities (real CAMS PM2.5 and weather). Kuala Lumpur, Petaling Jaya, Shah Alam and Klang share one CAMS grid cell of about 45 km, so their readings are identical. The newest 20% of the window is held out for testing. The forecast runs 72 hours ahead, one hour at a time, using the weather forecast feed.</p>
     <button class="btn" type="submit" id="retrainBtn">Retrain and activate</button></form></div>
@@ -909,11 +1040,11 @@ function vAdminModel(){
 }
 function vAdminRules(){
   return`<form data-form="rules" class="card"><div class="row between"><h3 style="margin:0">Activity thresholds by health group and intensity</h3><button class="btn" type="submit">Save all</button></div>
-   <p class="small muted">An activity is <b>Go</b> when AQI ≤ the go limit, <b>Caution</b> up to the caution limit, and <b>Avoid</b> above it. Children's outdoor play always uses sensitive-group limits.</p>
-   <div class="scroll"><table class="stack"><thead><tr><th>Health group</th><th>Intensity</th><th>Go if AQI ≤</th><th>Caution if AQI ≤</th><th>Caution advice shown to users</th></tr></thead><tbody>
+   <p class="small muted">Limits are set on the US AQI scale, whichever scale users choose to see, because it follows PM2.5 health evidence closely. For reference, US AQI 100 = 35.4 µg/m³ PM2.5 = Malaysia API 69, which is Malaysia's own 24-hour PM2.5 standard (35 µg/m³); US AQI 50 = API 50. An activity is <b>Go</b> when AQI ≤ the go limit, <b>Caution</b> up to the caution limit, and <b>Avoid</b> above it. Children's outdoor play always uses sensitive-group limits.</p>
+   <div class="scroll"><table class="stack"><thead><tr><th>Health group</th><th>Intensity</th><th>Go if US AQI ≤</th><th>Caution if US AQI ≤</th><th>Caution advice shown to users</th></tr></thead><tbody>
    ${S.rules.map(r=>`<tr><td><b>${r.group}</b></td><td>${r.int}</td><td><input type="number" name="go${r.id}" value="${r.go}" min="0" max="500" style="max-width:110px"></td><td><input type="number" name="ca${r.id}" value="${r.caution}" min="0" max="500" style="max-width:110px"></td><td><input type="text" name="ad${r.id}" value="${esc(r.advice)}"></td></tr>`).join('')}</tbody></table></div>
    <h3 style="margin-top:22px">Activities</h3><div class="scroll"><table class="stack"><thead><tr><th>Activity</th><th>Setting</th><th>Intensity</th></tr></thead><tbody>
-   ${ACTS.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.indoor?'Indoor (always allowed)':a.vent?'Ventilation (AQI ≤ 100)':'Outdoor'}</td><td>${a.indoor||a.vent?'<span class="muted">—</span>':`<select name="in_${a.id}" style="max-width:160px">${['High','Moderate','Low'].map(x=>`<option ${intOf(a)===x?'selected':''}>${x}</option>`).join('')}</select>`}</td></tr>`).join('')}</tbody></table></div>
+   ${ACTS.map(a=>`<tr><td>${esc(a.name)}</td><td>${a.indoor?'Indoor (always allowed)':a.vent?'Ventilation (US AQI ≤ 100)':'Outdoor'}</td><td>${a.indoor||a.vent?'<span class="muted">—</span>':`<select name="in_${a.id}" style="max-width:160px">${['High','Moderate','Low'].map(x=>`<option ${intOf(a)===x?'selected':''}>${x}</option>`).join('')}</select>`}</td></tr>`).join('')}</tbody></table></div>
    <h3 style="margin-top:22px">Flood risk levels</h3><p class="small muted">The flood model gives each area a score from 0 to 100. Set where each level starts; users' alerts, advice and the map follow these levels.</p>
    <div class="scroll"><table><thead><tr><th>Level</th><th>Map colour</th><th>Starts at score</th></tr></thead><tbody>
    <tr><td>Low</td><td>${zPill(0)}</td><td>0</td></tr>${[1,2,3].map(i=>`<tr><td>${FLOOD[i]}</td><td>${zPill(i)}</td><td><input type="number" name="ft${i}" value="${S.floodT[i-1]}" min="1" max="100" style="max-width:110px"></td></tr>`).join('')}</tbody></table></div>
@@ -1055,9 +1186,9 @@ const A={
   distall:()=>{UI.distAll=true;render()},
   sethome:b=>{const p=S.profiles[me().id],pl=UI.place&&DIST[UI.place.d]?.id===b.dataset.v&&UI.place.kind!=='district'?UI.place:null;p.district=b.dataset.v;p.place=pl?{n:pl.n,lat:pl.lat,lng:pl.lng}:null;save();toast((pl?pl.n:dById(b.dataset.v).name)+' is now your area');selectDistrict(b.dataset.v)},
   rephide:b=>{const id=b.dataset.v,h=S.hidden=S.hidden||[];const i=h.indexOf(id);if(i>=0){h.splice(i,1);log('restored a community report')}else{h.push(id);log('hid a community report')}save();render()},
-  sync:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);log('requested a refresh of '+s.name);save();toast('Refresh requested. Data is pulled by the AirWise update job; last run '+fmtFull(FETCHED));render()},
+  sync:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);log('refreshed '+s.name);save();try{localStorage.removeItem(LIVE_KEY)}catch(e){}toast('Reloading live data…');setTimeout(()=>location.reload(),600)},
   srctog:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);s.active=!s.active;log((s.active?'activated ':'paused ')+s.name);save();render()},
-  activate:b=>{const m=S.models.find(x=>x.version==b.dataset.v);S.models.forEach(x=>x.active=false);m.active=true;MODEL={w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,days:m.days,nTrain:m.nTrain,nTest:m.nTest};FC={};log('activated model v'+m.version);save();toast('Model v'+m.version+' is now active');render()},
+  activate:b=>{const m=S.models.find(x=>x.version==b.dataset.v);S.models.forEach(x=>x.active=false);m.active=true;MODEL={w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,days:m.days,nTrain:m.nTrain,nTest:m.nTest,...evalHorizons(m.w,splitOf(m.days).split)};FC={};log('activated model v'+m.version);save();toast('Model v'+m.version+' is now active');render()},
   utog:b=>{const u=S.users.find(x=>x.id==b.dataset.v);u.status=u.status==='active'?'inactive':'active';log((u.status==='active'?'reactivated ':'deactivated ')+u.name);save();render()},
   reset:()=>{modal(`<h3>Reset all demo data?</h3><p class="muted" style="margin:0">Accounts, alerts, feedback, rules and model versions go back to their starting state.</p><div class="row"><button class="btn danger" data-act="reset2">Reset</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
   reset2:()=>{try{localStorage.removeItem(KEY)}catch(e){}location.hash='';location.reload()}
@@ -1070,6 +1201,8 @@ const CHG={
   repcity:e=>{UI.repCity=e.value;render()},
   diststate:e=>{UI.distState=e.value;UI.distAll=false;render()},
   altype:e=>{const f=e.form;f.querySelector('.thr-air').hidden=e.value!=='air';f.querySelector('.thr-flood').hidden=e.value!=='flood'},
+  scale:e=>{S.scale=e.value;setScale(S.scale);save();render()},
+  fcsrc:e=>{S.fcSource=e.value;FC={};log('set the user-facing forecast to '+SRC_NAME());save();toast('Users now see the '+SRC_NAME());render()},
   urole:e=>{const u=S.users.find(x=>x.id==e.dataset.v);u.role=e.value;log(`changed ${u.name}'s role to ${e.value}`);save();toast('Role updated');render()}
 };
 const INP={psearch:e=>{loadPlaces().then(()=>showSugg(e));showSugg(e)},distq:e=>{UI.distQ=e.value;UI.distAll=false;rerenderKeep(e)},locq:e=>{UI.locQ=e.value;rerenderKeep(e)},userq:e=>{UI.userQ=e.value;rerenderKeep(e)}};
@@ -1098,11 +1231,12 @@ const FORMS={
     S.checkins=S.checkins||[];const old=S.checkins.find(c=>c.uid===u.id&&dayKey(c.time)===dayKey(Date.now()));
     if(old)Object.assign(old,x,{time:Date.now()});else S.checkins.push({id:nid(),uid:u.id,name:firstName(u.name),...x,dx:Math.random()*2-1,dy:Math.random()*2-1,time:Date.now()});
     log(old?'updated a daily check-in':'submitted a daily check-in');save();toast(`Thanks! Your report (${ZONES[ciLevel(x)].name}) is now on the risk map`);render()},
-  alert:f=>{const type=f.type.value,thr=type==='flood'?+f.flv.value:+f.thr.value;if(type==='air'&&!(thr>=10&&thr<=500))return toast('Threshold must be between 10 and 500');
+  alert:f=>{const type=f.type.value,shown=+f.thr.value;if(type==='air'&&!(shown>=10&&shown<=500))return toast('Threshold must be between 10 and 500');
+    const thr=type==='flood'?+f.flv.value:U(shown);
     S.alerts.push({id:nid(),uid:me().id,type,loc:f.loc.value,thr,mode:f.mode.value,active:true});log('created an alert');save();toast('Alert added');checkAlerts(me().id);render()},
   retrain:f=>{const days=+f.days.value,btn=$('#retrainBtn');btn.disabled=true;btn.textContent='Training on '+(days*24*CITIES.length).toLocaleString()+' hourly records…';
     setTimeout(()=>{const m=trainModel(days),v=Math.max(...S.models.map(x=>x.version))+1;S.models.forEach(x=>x.active=false);
-      S.models.push({version:v,days,trainedAt:Date.now(),by:me().name,active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest});
+      S.models.push({version:v,days,trainedAt:Date.now(),by:me().name,active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest,hz:m.hz});
       MODEL=m;FC={};log(`retrained model (v${v}, ${days}-day window)`);save();toast(`Model v${v} trained · MAE ${m.mae.toFixed(2)} µg/m³ · R² ${m.r2.toFixed(3)}`);render()},900)},
   rules:f=>{const errs=[];const nr=S.rules.map(r=>{const g=+f['go'+r.id].value,c=+f['ca'+r.id].value;if(!(g>=0&&c<=500&&g<c))errs.push(`${r.group} / ${r.int}: go limit must be below caution limit (0–500).`);return{...r,go:g,caution:c,advice:f['ad'+r.id].value.trim()||r.advice}});
     const ft=[1,2,3].map(i=>+f['ft'+i].value);if(!(ft[0]>0&&ft[0]<ft[1]&&ft[1]<ft[2]&&ft[2]<=100))errs.push('Flood levels must start at increasing scores between 1 and 100.');

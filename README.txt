@@ -18,3 +18,13 @@ Option C - On your own laptop only (for the demo, works offline):
   2. Run:  python -m http.server 8000
   3. Open http://localhost:8000 in Chrome.
   "Use my location" also works here (localhost counts as secure).
+
+How the data stays current
+  - When the page opens it fetches live air quality, weather and river data from
+    Open-Meteo (free, no key) and keeps it for an hour in the browser.
+  - If that fails (offline demo, Open-Meteo down or rate-limited) it falls back to
+    data.json / districts.json and shows a banner saying how old they are.
+  - Those fallback files are refreshed weekly by the "Update data" GitHub Action
+    (.github/workflows/update-data.yml). You can also run it by hand:
+        python scripts/update_data.py
+    or from GitHub: Actions > Update data > Run workflow.
