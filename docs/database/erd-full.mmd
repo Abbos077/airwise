@@ -1,0 +1,287 @@
+erDiagram
+    app_user ||--o| health_profile : "has"
+    app_user ||--o{ saved_location : "saves"
+    app_user |o--o{ prediction_model : "trains"
+    app_user ||--o{ alert : "sets"
+    app_user ||--o{ notification : "receives"
+    app_user ||--o{ recommendation : "gets"
+    app_user ||--o{ feedback : "gives"
+    app_user |o--o{ check_in : "submits"
+    app_user |o--o{ audit_log : "performs"
+    app_user |o--o{ system_setting : "changes"
+    health_profile ||--o{ profile_condition : "lists"
+    health_profile ||--o{ profile_activity : "prefers"
+    health_condition ||--o{ profile_condition : "named in"
+    activity ||--o{ profile_activity : "named in"
+    activity ||--o{ recommendation : "about"
+    river_cell ||--o{ district : "drains"
+    river_cell ||--o{ location : "drains"
+    river_cell ||--o{ river_discharge : "flows"
+    district |o--o{ health_profile : "home district of"
+    district ||--o{ location : "contains"
+    district ||--o{ place : "contains"
+    district |o--o{ air_quality_reading : "measured at"
+    district |o--o{ weather_reading : "measured at"
+    district |o--o{ flood_risk : "scored for"
+    district |o--o{ check_in : "reported in"
+    location ||--o{ health_profile : "home of"
+    location ||--o{ saved_location : "saved as"
+    location |o--o{ air_quality_reading : "measured at"
+    location |o--o{ weather_reading : "measured at"
+    location |o--o{ flood_risk : "scored for"
+    location ||--o{ prediction : "forecast for"
+    location ||--o{ alert : "watched by"
+    location ||--o{ recommendation : "for"
+    location ||--o{ check_in : "reported at"
+    data_source ||--o{ air_quality_reading : "supplies"
+    data_source ||--o{ weather_reading : "supplies"
+    data_source ||--o{ river_discharge : "supplies"
+    prediction_model ||--o{ model_horizon_score : "evaluated by"
+    prediction_model ||--o{ prediction : "makes"
+    alert |o--o{ notification : "triggers"
+    recommendation_rule |o--o{ recommendation : "applied in"
+    recommendation ||--o{ feedback : "rated in"
+    app_user {
+        integer user_id PK
+        varchar_100 full_name
+        varchar_254 email UK
+        varchar_255 password_hash
+        varchar_10 role
+        varchar_10 status
+        varchar_2 preferred_scale
+        timestamptz created_at
+    }
+    health_profile {
+        integer profile_id PK
+        integer user_id FK,UK
+        varchar_10 age_group
+        boolean has_children
+        varchar_4 home_location_id FK
+        varchar_40 home_district_id FK
+        varchar_10 notify_channel
+    }
+    health_condition {
+        varchar_20 condition_id PK
+        varchar_60 name UK
+    }
+    profile_condition {
+        integer profile_id PK,FK
+        varchar_20 condition_id PK,FK
+    }
+    activity {
+        varchar_20 activity_id PK
+        varchar_60 name UK
+        varchar_10 intensity
+        boolean is_outdoor
+        boolean for_children
+    }
+    profile_activity {
+        integer profile_id PK,FK
+        varchar_20 activity_id PK,FK
+    }
+    saved_location {
+        integer user_id PK,FK
+        varchar_4 location_id PK,FK
+        timestamptz saved_at
+    }
+    river_cell {
+        integer cell_id PK
+        numeric_7_4 latitude
+        numeric_7_4 longitude
+        varchar_9 period
+        numeric_10_2 p50_m3s
+        numeric_10_2 p75_m3s
+        numeric_10_2 p90_m3s
+        numeric_10_2 p95_m3s
+        numeric_10_2 p99_m3s
+        numeric_10_2 max_m3s
+    }
+    district {
+        varchar_40 district_id PK
+        varchar_80 name
+        varchar_40 state
+        numeric_7_4 centroid_lat
+        numeric_7_4 centroid_lng
+        jsonb boundary
+        integer river_cell_id FK
+    }
+    location {
+        varchar_4 location_id PK
+        varchar_60 name UK
+        varchar_40 state
+        numeric_7_4 latitude
+        numeric_7_4 longitude
+        varchar_40 district_id FK
+        integer river_cell_id FK
+    }
+    place {
+        integer place_id PK
+        varchar_100 name
+        numeric_7_4 latitude
+        numeric_7_4 longitude
+        varchar_40 district_id FK
+        integer population
+    }
+    data_source {
+        integer source_id PK
+        varchar_100 name UK
+        varchar_20 source_type
+        varchar_255 endpoint
+        integer interval_min
+        boolean is_active
+        timestamptz last_sync
+        bigint record_count
+    }
+    air_quality_reading {
+        bigint reading_id PK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        integer source_id FK
+        timestamptz observed_at
+        boolean is_forecast
+        numeric_6_1 pm25
+        numeric_6_1 pm10
+        numeric_6_1 o3
+        numeric_6_1 no2
+        numeric_7_1 co
+        numeric_6_1 so2
+    }
+    weather_reading {
+        bigint weather_id PK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        integer source_id FK
+        timestamptz observed_at
+        boolean is_forecast
+        numeric_4_1 temperature_c
+        numeric_4_1 humidity_pct
+        numeric_5_2 wind_speed_ms
+        numeric_6_2 rainfall_mm
+    }
+    river_discharge {
+        integer cell_id PK,FK
+        date flow_date PK
+        integer source_id FK
+        numeric_10_2 discharge_m3s
+        boolean is_forecast
+    }
+    flood_risk {
+        bigint flood_id PK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        date forecast_date
+        numeric_10_2 discharge_m3s
+        numeric_5_2 river_percentile
+        numeric_6_2 rain_mm
+        smallint report_boost
+        smallint score
+        varchar_10 level
+        timestamptz computed_at
+    }
+    prediction_model {
+        integer model_id PK
+        integer version UK
+        varchar_60 algorithm
+        smallint window_days
+        timestamptz trained_at
+        integer trained_by FK
+        jsonb weights
+        numeric_6_2 mae_ugm3
+        numeric_6_2 rmse_ugm3
+        numeric_5_3 r2
+        integer n_train
+        integer n_test
+        boolean is_active
+    }
+    model_horizon_score {
+        integer model_id PK,FK
+        smallint lead_hours PK
+        integer test_runs
+        numeric_6_2 model_mae
+        numeric_6_2 persistence_mae
+        numeric_6_2 same_hour_mae
+    }
+    prediction {
+        bigint prediction_id PK
+        integer model_id FK
+        varchar_4 location_id FK
+        timestamptz issued_at
+        timestamptz target_time
+        numeric_6_1 pred_pm25
+        numeric_6_1 lower_pm25
+        numeric_6_1 upper_pm25
+    }
+    alert {
+        integer alert_id PK
+        integer user_id FK
+        varchar_4 location_id FK
+        varchar_5 alert_type
+        smallint threshold
+        varchar_10 trigger_mode
+        boolean is_active
+        timestamptz created_at
+    }
+    notification {
+        bigint notification_id PK
+        integer user_id FK
+        integer alert_id FK
+        varchar_300 message
+        varchar_10 channel
+        timestamptz created_at
+        boolean is_read
+    }
+    recommendation_rule {
+        integer rule_id PK
+        varchar_10 health_group
+        varchar_10 intensity
+        smallint go_max_aqi
+        smallint caution_max_aqi
+        varchar_300 advice
+    }
+    recommendation {
+        bigint rec_id PK
+        integer user_id FK
+        varchar_20 activity_id FK
+        varchar_4 location_id FK
+        integer rule_id FK
+        varchar_10 status
+        timestamptz window_start
+        timestamptz window_end
+        timestamptz created_at
+    }
+    feedback {
+        bigint feedback_id PK
+        bigint rec_id FK
+        integer user_id FK
+        smallint rating
+        varchar_500 comment
+        timestamptz created_at
+    }
+    check_in {
+        bigint checkin_id PK
+        integer user_id FK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        varchar_80 area
+        smallint air_look
+        boolean smoke_smell
+        smallint rain_now
+        smallint flooding
+        smallint breathing
+        smallint danger_level
+        boolean is_sample
+        boolean is_hidden
+        timestamptz created_at
+    }
+    audit_log {
+        bigint log_id PK
+        integer user_id FK
+        varchar_200 action
+        timestamptz created_at
+    }
+    system_setting {
+        varchar_40 setting_key PK
+        jsonb value
+        integer updated_by FK
+        timestamptz updated_at
+    }

@@ -1,0 +1,90 @@
+erDiagram
+    app_user ||--o{ alert : "sets"
+    app_user ||--o{ notification : "receives"
+    app_user ||--o{ recommendation : "gets"
+    app_user ||--o{ feedback : "gives"
+    app_user |o--o{ check_in : "submits"
+    app_user |o--o{ audit_log : "performs"
+    app_user |o--o{ system_setting : "changes"
+    activity ||--o{ recommendation : "about"
+    district |o--o{ check_in : "reported in"
+    location ||--o{ alert : "watched by"
+    location ||--o{ recommendation : "for"
+    location ||--o{ check_in : "reported at"
+    alert |o--o{ notification : "triggers"
+    recommendation_rule |o--o{ recommendation : "applied in"
+    recommendation ||--o{ feedback : "rated in"
+    alert {
+        integer alert_id PK
+        integer user_id FK
+        varchar_4 location_id FK
+        varchar_5 alert_type
+        smallint threshold
+        varchar_10 trigger_mode
+        boolean is_active
+        timestamptz created_at
+    }
+    notification {
+        bigint notification_id PK
+        integer user_id FK
+        integer alert_id FK
+        varchar_300 message
+        varchar_10 channel
+        timestamptz created_at
+        boolean is_read
+    }
+    recommendation_rule {
+        integer rule_id PK
+        varchar_10 health_group
+        varchar_10 intensity
+        smallint go_max_aqi
+        smallint caution_max_aqi
+        varchar_300 advice
+    }
+    recommendation {
+        bigint rec_id PK
+        integer user_id FK
+        varchar_20 activity_id FK
+        varchar_4 location_id FK
+        integer rule_id FK
+        varchar_10 status
+        timestamptz window_start
+        timestamptz window_end
+        timestamptz created_at
+    }
+    feedback {
+        bigint feedback_id PK
+        bigint rec_id FK
+        integer user_id FK
+        smallint rating
+        varchar_500 comment
+        timestamptz created_at
+    }
+    check_in {
+        bigint checkin_id PK
+        integer user_id FK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        varchar_80 area
+        smallint air_look
+        boolean smoke_smell
+        smallint rain_now
+        smallint flooding
+        smallint breathing
+        smallint danger_level
+        boolean is_sample
+        boolean is_hidden
+        timestamptz created_at
+    }
+    audit_log {
+        bigint log_id PK
+        integer user_id FK
+        varchar_200 action
+        timestamptz created_at
+    }
+    system_setting {
+        varchar_40 setting_key PK
+        jsonb value
+        integer updated_by FK
+        timestamptz updated_at
+    }

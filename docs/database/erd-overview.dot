@@ -1,0 +1,84 @@
+digraph ERD {
+  graph [rankdir=LR, splines=true, nodesep=0.35, ranksep=1.1, fontname="Helvetica", fontsize=16, pad=0.3, newrank=true];
+  node [shape=box, style="rounded,filled", fillcolor=white, fontname="Helvetica", fontsize=13, margin="0.15,0.06"];
+  edge [dir=both, color="#55606a", arrowsize=0.8, penwidth=1.1];
+  subgraph cluster_0 { label="A. Users and personalisation"; style="rounded,filled"; fillcolor="#e8f1fb"; color="#2f6fb5"; fontcolor="#2f6fb5"; penwidth=1.5;
+    app_user [color="#2f6fb5"];
+    health_profile [color="#2f6fb5"];
+    health_condition [color="#2f6fb5"];
+    profile_condition [color="#2f6fb5"];
+    activity [color="#2f6fb5"];
+    profile_activity [color="#2f6fb5"];
+    saved_location [color="#2f6fb5"];
+  }
+  subgraph cluster_1 { label="B. Geography"; style="rounded,filled"; fillcolor="#eaf6ec"; color="#2e7d3b"; fontcolor="#2e7d3b"; penwidth=1.5;
+    river_cell [color="#2e7d3b"];
+    district [color="#2e7d3b"];
+    location [color="#2e7d3b"];
+    place [color="#2e7d3b"];
+  }
+  subgraph cluster_2 { label="C. Environmental data"; style="rounded,filled"; fillcolor="#fff6e0"; color="#a77800"; fontcolor="#a77800"; penwidth=1.5;
+    data_source [color="#a77800"];
+    air_quality_reading [color="#a77800"];
+    weather_reading [color="#a77800"];
+    river_discharge [color="#a77800"];
+    flood_risk [color="#a77800"];
+  }
+  subgraph cluster_3 { label="D. Forecasting"; style="rounded,filled"; fillcolor="#f3ecfa"; color="#6b3fa0"; fontcolor="#6b3fa0"; penwidth=1.5;
+    prediction_model [color="#6b3fa0"];
+    model_horizon_score [color="#6b3fa0"];
+    prediction [color="#6b3fa0"];
+  }
+  subgraph cluster_4 { label="E. Alerts, advice and community"; style="rounded,filled"; fillcolor="#fdecea"; color="#b23a2e"; fontcolor="#b23a2e"; penwidth=1.5;
+    alert [color="#b23a2e"];
+    notification [color="#b23a2e"];
+    recommendation_rule [color="#b23a2e"];
+    recommendation [color="#b23a2e"];
+    feedback [color="#b23a2e"];
+    check_in [color="#b23a2e"];
+    audit_log [color="#b23a2e"];
+    system_setting [color="#b23a2e"];
+  }
+  app_user -> health_profile [arrowtail=teetee, arrowhead=teeodot];
+  app_user -> saved_location [arrowtail=teetee, arrowhead=crowodot];
+  app_user -> prediction_model [arrowtail=teeodot, arrowhead=crowodot];
+  app_user -> alert [arrowtail=teetee, arrowhead=crowodot];
+  app_user -> notification [arrowtail=teetee, arrowhead=crowodot];
+  app_user -> recommendation [arrowtail=teetee, arrowhead=crowodot];
+  app_user -> feedback [arrowtail=teetee, arrowhead=crowodot];
+  app_user -> check_in [arrowtail=teeodot, arrowhead=crowodot];
+  app_user -> audit_log [arrowtail=teeodot, arrowhead=crowodot];
+  app_user -> system_setting [arrowtail=teeodot, arrowhead=crowodot];
+  health_profile -> profile_condition [arrowtail=teetee, arrowhead=crowodot];
+  health_profile -> profile_activity [arrowtail=teetee, arrowhead=crowodot];
+  health_condition -> profile_condition [arrowtail=teetee, arrowhead=crowodot];
+  activity -> profile_activity [arrowtail=teetee, arrowhead=crowodot];
+  activity -> recommendation [arrowtail=teetee, arrowhead=crowodot];
+  river_cell -> district [arrowtail=teetee, arrowhead=crowodot];
+  river_cell -> location [arrowtail=teetee, arrowhead=crowodot];
+  river_cell -> river_discharge [arrowtail=teetee, arrowhead=crowodot];
+  district -> health_profile [arrowtail=teeodot, arrowhead=crowodot];
+  district -> location [arrowtail=teetee, arrowhead=crowodot];
+  district -> place [arrowtail=teetee, arrowhead=crowodot];
+  district -> air_quality_reading [arrowtail=teeodot, arrowhead=crowodot];
+  district -> weather_reading [arrowtail=teeodot, arrowhead=crowodot];
+  district -> flood_risk [arrowtail=teeodot, arrowhead=crowodot];
+  district -> check_in [arrowtail=teeodot, arrowhead=crowodot];
+  location -> health_profile [arrowtail=teetee, arrowhead=crowodot];
+  location -> saved_location [arrowtail=teetee, arrowhead=crowodot];
+  location -> air_quality_reading [arrowtail=teeodot, arrowhead=crowodot];
+  location -> weather_reading [arrowtail=teeodot, arrowhead=crowodot];
+  location -> flood_risk [arrowtail=teeodot, arrowhead=crowodot];
+  location -> prediction [arrowtail=teetee, arrowhead=crowodot];
+  location -> alert [arrowtail=teetee, arrowhead=crowodot];
+  location -> recommendation [arrowtail=teetee, arrowhead=crowodot];
+  location -> check_in [arrowtail=teetee, arrowhead=crowodot];
+  data_source -> air_quality_reading [arrowtail=teetee, arrowhead=crowodot];
+  data_source -> weather_reading [arrowtail=teetee, arrowhead=crowodot];
+  data_source -> river_discharge [arrowtail=teetee, arrowhead=crowodot];
+  prediction_model -> model_horizon_score [arrowtail=teetee, arrowhead=crowodot];
+  prediction_model -> prediction [arrowtail=teetee, arrowhead=crowodot];
+  alert -> notification [arrowtail=teeodot, arrowhead=crowodot];
+  recommendation_rule -> recommendation [arrowtail=teeodot, arrowhead=crowodot];
+  recommendation -> feedback [arrowtail=teetee, arrowhead=crowodot];
+}

@@ -1,0 +1,43 @@
+erDiagram
+    river_cell ||--o{ district : "drains"
+    river_cell ||--o{ location : "drains"
+    district ||--o{ location : "contains"
+    district ||--o{ place : "contains"
+    river_cell {
+        integer cell_id PK
+        numeric_7_4 latitude
+        numeric_7_4 longitude
+        varchar_9 period
+        numeric_10_2 p50_m3s
+        numeric_10_2 p75_m3s
+        numeric_10_2 p90_m3s
+        numeric_10_2 p95_m3s
+        numeric_10_2 p99_m3s
+        numeric_10_2 max_m3s
+    }
+    district {
+        varchar_40 district_id PK
+        varchar_80 name
+        varchar_40 state
+        numeric_7_4 centroid_lat
+        numeric_7_4 centroid_lng
+        jsonb boundary
+        integer river_cell_id FK
+    }
+    location {
+        varchar_4 location_id PK
+        varchar_60 name UK
+        varchar_40 state
+        numeric_7_4 latitude
+        numeric_7_4 longitude
+        varchar_40 district_id FK
+        integer river_cell_id FK
+    }
+    place {
+        integer place_id PK
+        varchar_100 name
+        numeric_7_4 latitude
+        numeric_7_4 longitude
+        varchar_40 district_id FK
+        integer population
+    }

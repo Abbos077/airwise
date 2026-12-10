@@ -1,0 +1,53 @@
+erDiagram
+    app_user ||--o| health_profile : "has"
+    app_user ||--o{ saved_location : "saves"
+    health_profile ||--o{ profile_condition : "lists"
+    health_profile ||--o{ profile_activity : "prefers"
+    health_condition ||--o{ profile_condition : "named in"
+    activity ||--o{ profile_activity : "named in"
+    district |o--o{ health_profile : "home district of"
+    location ||--o{ health_profile : "home of"
+    location ||--o{ saved_location : "saved as"
+    app_user {
+        integer user_id PK
+        varchar_100 full_name
+        varchar_254 email UK
+        varchar_255 password_hash
+        varchar_10 role
+        varchar_10 status
+        varchar_2 preferred_scale
+        timestamptz created_at
+    }
+    health_profile {
+        integer profile_id PK
+        integer user_id FK,UK
+        varchar_10 age_group
+        boolean has_children
+        varchar_4 home_location_id FK
+        varchar_40 home_district_id FK
+        varchar_10 notify_channel
+    }
+    health_condition {
+        varchar_20 condition_id PK
+        varchar_60 name UK
+    }
+    profile_condition {
+        integer profile_id PK,FK
+        varchar_20 condition_id PK,FK
+    }
+    activity {
+        varchar_20 activity_id PK
+        varchar_60 name UK
+        varchar_10 intensity
+        boolean is_outdoor
+        boolean for_children
+    }
+    profile_activity {
+        integer profile_id PK,FK
+        varchar_20 activity_id PK,FK
+    }
+    saved_location {
+        integer user_id PK,FK
+        varchar_4 location_id PK,FK
+        timestamptz saved_at
+    }

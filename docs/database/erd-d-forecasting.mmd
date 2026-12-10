@@ -1,0 +1,38 @@
+erDiagram
+    app_user |o--o{ prediction_model : "trains"
+    location ||--o{ prediction : "forecast for"
+    prediction_model ||--o{ model_horizon_score : "evaluated by"
+    prediction_model ||--o{ prediction : "makes"
+    prediction_model {
+        integer model_id PK
+        integer version UK
+        varchar_60 algorithm
+        smallint window_days
+        timestamptz trained_at
+        integer trained_by FK
+        jsonb weights
+        numeric_6_2 mae_ugm3
+        numeric_6_2 rmse_ugm3
+        numeric_5_3 r2
+        integer n_train
+        integer n_test
+        boolean is_active
+    }
+    model_horizon_score {
+        integer model_id PK,FK
+        smallint lead_hours PK
+        integer test_runs
+        numeric_6_2 model_mae
+        numeric_6_2 persistence_mae
+        numeric_6_2 same_hour_mae
+    }
+    prediction {
+        bigint prediction_id PK
+        integer model_id FK
+        varchar_4 location_id FK
+        timestamptz issued_at
+        timestamptz target_time
+        numeric_6_1 pred_pm25
+        numeric_6_1 lower_pm25
+        numeric_6_1 upper_pm25
+    }

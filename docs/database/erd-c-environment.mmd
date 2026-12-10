@@ -1,0 +1,67 @@
+erDiagram
+    river_cell ||--o{ river_discharge : "flows"
+    district |o--o{ air_quality_reading : "measured at"
+    district |o--o{ weather_reading : "measured at"
+    district |o--o{ flood_risk : "scored for"
+    location |o--o{ air_quality_reading : "measured at"
+    location |o--o{ weather_reading : "measured at"
+    location |o--o{ flood_risk : "scored for"
+    data_source ||--o{ air_quality_reading : "supplies"
+    data_source ||--o{ weather_reading : "supplies"
+    data_source ||--o{ river_discharge : "supplies"
+    data_source {
+        integer source_id PK
+        varchar_100 name UK
+        varchar_20 source_type
+        varchar_255 endpoint
+        integer interval_min
+        boolean is_active
+        timestamptz last_sync
+        bigint record_count
+    }
+    air_quality_reading {
+        bigint reading_id PK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        integer source_id FK
+        timestamptz observed_at
+        boolean is_forecast
+        numeric_6_1 pm25
+        numeric_6_1 pm10
+        numeric_6_1 o3
+        numeric_6_1 no2
+        numeric_7_1 co
+        numeric_6_1 so2
+    }
+    weather_reading {
+        bigint weather_id PK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        integer source_id FK
+        timestamptz observed_at
+        boolean is_forecast
+        numeric_4_1 temperature_c
+        numeric_4_1 humidity_pct
+        numeric_5_2 wind_speed_ms
+        numeric_6_2 rainfall_mm
+    }
+    river_discharge {
+        integer cell_id PK,FK
+        date flow_date PK
+        integer source_id FK
+        numeric_10_2 discharge_m3s
+        boolean is_forecast
+    }
+    flood_risk {
+        bigint flood_id PK
+        varchar_4 location_id FK
+        varchar_40 district_id FK
+        date forecast_date
+        numeric_10_2 discharge_m3s
+        numeric_5_2 river_percentile
+        numeric_6_2 rain_mm
+        smallint report_boost
+        smallint score
+        varchar_10 level
+        timestamptz computed_at
+    }

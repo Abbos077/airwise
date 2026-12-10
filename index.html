@@ -147,8 +147,6 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .auth-form form{width:min(400px,100%);display:grid;gap:14px}
 .demo{display:grid;gap:8px;padding:14px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:14px}
 .err{color:var(--bad);font-weight:600;font-size:14px;min-height:1em}
-.erd{min-width:1000px}
-.erd text{font-size:12px;fill:var(--ink)}.erd .hd{font-weight:700;fill:#fff;font-size:13px}
 @media(max-width:1000px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:860px){.app{grid-template-columns:minmax(0,1fr)}.side{position:static;height:auto;padding:12px;gap:10px}
 .nav{flex-direction:row;overflow-x:auto;gap:4px}.nav a{white-space:nowrap;flex:none}.nav .sep{display:none}.side-foot{display:none}
@@ -187,7 +185,7 @@ function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1
 const BP_US=[[0,9,0,50],[9.1,35.4,51,100],[35.5,55.4,101,150],[55.5,125.4,151,200],[125.5,225.4,201,300],[225.5,325.4,301,500]];
 /* DOE "Pengiraan Indeks Pencemar Udara (IPU)", PM2.5 sub-index (24-hour average, µg/m³) */
 const BP_MY=[[0,12,0,50],[12.1,75.5,51,100],[75.6,150.4,101,200],[150.5,250.4,201,300],[250.5,350.4,301,400],[350.5,500.4,401,500]];
-function idxOf(pm,bp,raw){pm=Math.max(0,Math.round(pm*10)/10);for(const[cl,ch,il,ih]of bp){if(pm<=ch){const v=(ih-il)/(ch-cl)*(pm-cl)+il;return raw?v:Math.round(v)}}
+function idxOf(pm,bp,raw){pm=Math.max(0,Math.round(pm*10)/10);for(const[cl,ch,il,ih]of bp){if(pm<=ch){const v=(ih-il)/(ch-cl)*(pm-cl)+il;return raw?v:Math.round(+v.toFixed(6))}}
   const[cl,ch,il,ih]=bp[bp.length-1];return raw?(ih-il)/(ch-cl)*(pm-cl)+il:500}
 function pmOf(v,bp){v=Math.max(0,v);for(const[cl,ch,il,ih]of bp){if(v<=ih)return cl+(Math.max(v,il)-il)*(ch-cl)/(ih-il)}const[cl,ch,il,ih]=bp[bp.length-1];return cl+(v-il)*(ch-cl)/(ih-il)}
 /* internal US AQI is kept unrounded: rounding it first and converting to the Malaysia API afterwards was off by one */
@@ -613,7 +611,7 @@ const NAV={
   user:[['dashboard','Dashboard','dash'],['checkin','Daily check-in','check'],['map','Risk map','map'],['forecast','Forecast','fc'],['activities','Activities','act'],['locations','Locations','loc'],['trends','Trends','tr'],['alerts','Alerts','bell'],['profile','Health profile','user']],
   admin:[['admin-overview','Overview','ov'],['admin-sources','Data sources','src'],['admin-model','AI model','ai'],['admin-rules','Rules and thresholds','rule'],['admin-reports','Community reports','check'],['admin-users','Users','users'],['admin-database','Database design','db'],['dashboard','Dashboard','dash'],['map','Risk map','map'],['forecast','Forecast','fc'],['trends','Trends','tr']]};
 const TITLES={checkin:'Daily check-in',map:'Risk map','admin-reports':'Community reports',dashboard:'Today’s conditions',forecast:'72-hour forecast',activities:'Activity recommendations',locations:'Locations',trends:'Historical trends',alerts:'Alerts & notifications',profile:'Health profile','admin-overview':'Admin overview','admin-sources':'Data sources','admin-model':'AI prediction model','admin-rules':'Rules and thresholds','admin-users':'User management','admin-database':'Database design'};
-let UI={mapLayer:'combined',mapCity:null,mapSel:null,mapT:null,mapGo:null,distQ:'',distState:'',distAll:false,repCity:'',authTab:'login',authErr:'',fcDay:0,actFilter:'all',locQ:'',trDays:7,trCmp:'',btCity:'kl',dbTable:'User',userQ:''};
+let UI={mapLayer:'combined',mapCity:null,mapSel:null,mapT:null,mapGo:null,distQ:'',distState:'',distAll:false,repCity:'',authTab:'login',authErr:'',fcDay:0,actFilter:'all',locQ:'',trDays:7,trCmp:'',btCity:'kl',dbTable:'app_user',erdView:'overview',userQ:''};
 
 function shell(r,v,body){
   const u=me(),unread=u?S.notifs.filter(n=>n.uid===u.id&&!n.read).length:0;
@@ -1065,69 +1063,79 @@ function vAdminUsers(){
 
 /* ============ database design ============ */
 const SCHEMA=[
- ['DataSource',[['source_id','PK'],['name',''],['type',''],['endpoint',''],['interval_min',''],['status',''],['last_sync','']]],
- ['AirQualityReading',[['reading_id','PK'],['location_id','FK'],['source_id','FK'],['timestamp',''],['pm25',''],['pm10',''],['o3',''],['no2',''],['co',''],['so2',''],['aqi','']]],
- ['Location',[['location_id','PK'],['name',''],['state',''],['latitude',''],['longitude',''],['river_p95_m3s','']]],
- ['WeatherData',[['weather_id','PK'],['location_id','FK'],['timestamp',''],['temperature',''],['humidity',''],['wind_speed',''],['rainfall',''],['is_forecast','']]],
- ['PredictionModel',[['model_id','PK'],['version',''],['algorithm',''],['window_days',''],['trained_at',''],['mae',''],['rmse',''],['r2',''],['is_active','']]],
- ['SavedLocation',[['user_id','PK,FK'],['location_id','PK,FK'],['saved_at','']]],
- ['User',[['user_id','PK'],['full_name',''],['email',''],['password_hash',''],['role',''],['status',''],['created_at','']]],
- ['HealthProfile',[['profile_id','PK'],['user_id','FK'],['age_group',''],['conditions',''],['has_children',''],['preferred_activities',''],['home_location_id','FK'],['home_district_id','FK'],['notify_channel','']]],
- ['Alert',[['alert_id','PK'],['user_id','FK'],['location_id','FK'],['alert_type',''],['threshold',''],['trigger_mode',''],['is_active','']]],
- ['Prediction',[['prediction_id','PK'],['model_id','FK'],['location_id','FK'],['target_time',''],['pred_pm25',''],['pred_aqi',''],['lower_aqi',''],['upper_aqi','']]],
- ['Activity',[['activity_id','PK'],['name',''],['intensity',''],['setting','']]],
- ['Recommendation',[['rec_id','PK'],['user_id','FK'],['activity_id','FK'],['location_id','FK'],['status',''],['best_window',''],['created_at','']]],
- ['Feedback',[['feedback_id','PK'],['rec_id','FK'],['user_id','FK'],['rating',''],['comment',''],['created_at','']]],
- ['Notification',[['notification_id','PK'],['alert_id','FK'],['user_id','FK'],['message',''],['channel',''],['created_at',''],['is_read','']]],
- ['RecommendationRule',[['rule_id','PK'],['health_group',''],['intensity',''],['go_max_aqi',''],['caution_max_aqi',''],['advice','']]],
- ['District',[['district_id','PK'],['name',''],['state',''],['centroid_lat',''],['centroid_lng',''],['boundary',''],['river_p95_m3s','']]],
- ['CheckIn',[['checkin_id','PK'],['user_id','FK'],['location_id','FK'],['area',''],['air_look',''],['smoke_smell',''],['rain_now',''],['flooding',''],['breathing',''],['danger_level',''],['is_hidden',''],['created_at','']]],
- ['FloodRisk',[['flood_id','PK'],['location_id','FK'],['forecast_date',''],['river_discharge_m3s',''],['river_percentile',''],['rain_next24_mm',''],['report_boost',''],['score',''],['level','']]]];
-const RELS=[['AirQualityReading','DataSource'],['AirQualityReading','Location'],['WeatherData','Location'],['Prediction','PredictionModel'],['Prediction','Location'],['SavedLocation','User'],['SavedLocation','Location'],['HealthProfile','User'],['Alert','User'],['Alert','Location'],['Notification','Alert'],['Notification','User'],['Recommendation','User'],['Recommendation','Activity'],['Feedback','Recommendation'],['Feedback','User'],['HealthProfile','Location'],['Recommendation','Location'],['CheckIn','User'],['CheckIn','Location'],['FloodRisk','Location'],['HealthProfile','District']];
-function erd(){
-  const BW=200,GX=40,RH=18,HD=28,pos={};let y=20,svg='';
-  for(let r=0;r<Math.ceil(SCHEMA.length/5);r++){const row=SCHEMA.slice(r*5,r*5+5),h=Math.max(...row.map(t=>HD+t[1].length*RH+8));
-    row.forEach((t,i)=>{pos[t[0]]={x:20+i*(BW+GX),y,w:BW,h:HD+t[1].length*RH+8}});y+=h+46}
-  const H=y-26;
-  const edge=(b,dx,dy)=>{const cx=b.x+b.w/2,cy=b.y+b.h/2,t=Math.min(b.w/2/Math.abs(dx||1e-9),b.h/2/Math.abs(dy||1e-9));return[cx+dx*t,cy+dy*t]};
-  for(const[a,b]of RELS){const A=pos[a],B=pos[b],dx=(B.x+B.w/2)-(A.x+A.w/2),dy=(B.y+B.h/2)-(A.y+A.h/2);
-    const[x1,y1]=edge(A,dx,dy),[x2,y2]=edge(B,-dx,-dy),L=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/L,uy=(y2-y1)/L;
-    svg+=`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--pri)" stroke-width="1.5" opacity=".7"/>
-    <text x="${x1+ux*14-uy*8}" y="${y1+uy*14+ux*8+4}" text-anchor="middle" style="font-weight:700;fill:var(--pri)">N</text><text x="${x2-ux*14-uy*8}" y="${y2-uy*14+ux*8+4}" text-anchor="middle" style="font-weight:700;fill:var(--pri)">1</text>`}
-  for(const[n,f]of SCHEMA){const p=pos[n];
-    svg+=`<g><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="8" fill="var(--card)" stroke="var(--line)"/><path d="M${p.x} ${p.y+HD}V${p.y+8}a8 8 0 0 1 8-8h${p.w-16}a8 8 0 0 1 8 8V${p.y+HD}z" fill="#0c3a40"/><text class="hd" x="${p.x+10}" y="${p.y+19}">${n}</text>
-    ${f.map((c,i)=>`<text x="${p.x+10}" y="${p.y+HD+16+i*RH}">${c[1]?`<tspan style="font-weight:700;fill:${c[1].includes('PK')?'#b7791f':'var(--pri)'}">${c[1]} </tspan>`:''}${c[0]}</text>`).join('')}</g>`}
-  return`<svg class="erd" viewBox="0 0 1200 ${H}" style="width:100%;height:auto" role="img" aria-label="Entity relationship diagram">${svg}</svg>`;
-}
+ ['app_user',[['user_id','PK'],['full_name',''],['email',''],['password_hash',''],['role',''],['status',''],['preferred_scale',''],['created_at','']]],
+ ['health_profile',[['profile_id','PK'],['user_id','FK'],['age_group',''],['has_children',''],['home_location_id','FK'],['home_district_id','FK'],['notify_channel','']]],
+ ['health_condition',[['condition_id','PK'],['name','']]],
+ ['profile_condition',[['profile_id','PK,FK'],['condition_id','PK,FK']]],
+ ['activity',[['activity_id','PK'],['name',''],['intensity',''],['is_outdoor',''],['for_children','']]],
+ ['profile_activity',[['profile_id','PK,FK'],['activity_id','PK,FK']]],
+ ['saved_location',[['user_id','PK,FK'],['location_id','PK,FK'],['saved_at','']]],
+ ['river_cell',[['cell_id','PK'],['latitude',''],['longitude',''],['period',''],['p50_m3s',''],['p75_m3s',''],['p90_m3s',''],['p95_m3s',''],['p99_m3s',''],['max_m3s','']]],
+ ['district',[['district_id','PK'],['name',''],['state',''],['centroid_lat',''],['centroid_lng',''],['boundary',''],['river_cell_id','FK']]],
+ ['location',[['location_id','PK'],['name',''],['state',''],['latitude',''],['longitude',''],['district_id','FK'],['river_cell_id','FK']]],
+ ['place',[['place_id','PK'],['name',''],['latitude',''],['longitude',''],['district_id','FK'],['population','']]],
+ ['data_source',[['source_id','PK'],['name',''],['source_type',''],['endpoint',''],['interval_min',''],['is_active',''],['last_sync',''],['record_count','']]],
+ ['air_quality_reading',[['reading_id','PK'],['location_id','FK'],['district_id','FK'],['source_id','FK'],['observed_at',''],['is_forecast',''],['pm25',''],['pm10',''],['o3',''],['no2',''],['co',''],['so2','']]],
+ ['weather_reading',[['weather_id','PK'],['location_id','FK'],['district_id','FK'],['source_id','FK'],['observed_at',''],['is_forecast',''],['temperature_c',''],['humidity_pct',''],['wind_speed_ms',''],['rainfall_mm','']]],
+ ['river_discharge',[['cell_id','PK,FK'],['flow_date','PK'],['source_id','FK'],['discharge_m3s',''],['is_forecast','']]],
+ ['flood_risk',[['flood_id','PK'],['location_id','FK'],['district_id','FK'],['forecast_date',''],['discharge_m3s',''],['river_percentile',''],['rain_mm',''],['report_boost',''],['score',''],['level',''],['computed_at','']]],
+ ['prediction_model',[['model_id','PK'],['version',''],['algorithm',''],['window_days',''],['trained_at',''],['trained_by','FK'],['weights',''],['mae_ugm3',''],['rmse_ugm3',''],['r2',''],['n_train',''],['n_test',''],['is_active','']]],
+ ['model_horizon_score',[['model_id','PK,FK'],['lead_hours','PK'],['test_runs',''],['model_mae',''],['persistence_mae',''],['same_hour_mae','']]],
+ ['prediction',[['prediction_id','PK'],['model_id','FK'],['location_id','FK'],['issued_at',''],['target_time',''],['pred_pm25',''],['lower_pm25',''],['upper_pm25','']]],
+ ['alert',[['alert_id','PK'],['user_id','FK'],['location_id','FK'],['alert_type',''],['threshold',''],['trigger_mode',''],['is_active',''],['created_at','']]],
+ ['notification',[['notification_id','PK'],['user_id','FK'],['alert_id','FK'],['message',''],['channel',''],['created_at',''],['is_read','']]],
+ ['recommendation_rule',[['rule_id','PK'],['health_group',''],['intensity',''],['go_max_aqi',''],['caution_max_aqi',''],['advice','']]],
+ ['recommendation',[['rec_id','PK'],['user_id','FK'],['activity_id','FK'],['location_id','FK'],['rule_id','FK'],['status',''],['window_start',''],['window_end',''],['created_at','']]],
+ ['feedback',[['feedback_id','PK'],['rec_id','FK'],['user_id','FK'],['rating',''],['comment',''],['created_at','']]],
+ ['check_in',[['checkin_id','PK'],['user_id','FK'],['location_id','FK'],['district_id','FK'],['area',''],['air_look',''],['smoke_smell',''],['rain_now',''],['flooding',''],['breathing',''],['danger_level',''],['is_sample',''],['is_hidden',''],['created_at','']]],
+ ['audit_log',[['log_id','PK'],['user_id','FK'],['action',''],['created_at','']]],
+ ['system_setting',[['setting_key','PK'],['value',''],['updated_by','FK'],['updated_at','']]]];
+const RELS=[['health_profile','district'],['health_profile','location'],['health_profile','app_user'],['profile_condition','health_condition'],['profile_condition','health_profile'],['profile_activity','activity'],['profile_activity','health_profile'],['saved_location','location'],['saved_location','app_user'],['district','river_cell'],['location','district'],['location','river_cell'],['place','district'],['air_quality_reading','district'],['air_quality_reading','location'],['air_quality_reading','data_source'],['weather_reading','district'],['weather_reading','location'],['weather_reading','data_source'],['river_discharge','river_cell'],['river_discharge','data_source'],['flood_risk','district'],['flood_risk','location'],['prediction_model','app_user'],['model_horizon_score','prediction_model'],['prediction','location'],['prediction','prediction_model'],['alert','location'],['alert','app_user'],['notification','alert'],['notification','app_user'],['recommendation','activity'],['recommendation','location'],['recommendation','recommendation_rule'],['recommendation','app_user'],['feedback','recommendation'],['feedback','app_user'],['check_in','district'],['check_in','location'],['check_in','app_user'],['audit_log','app_user'],['system_setting','app_user']];
+/* Diagrams are generated from docs/database/schema.sql (see docs/database/README.md), the same ones used in the report. */
+const ERD_VIEWS=[['overview','Overview: all tables'],['a-users','A. Users and personalisation'],['b-geography','B. Geography'],['c-environment','C. Environmental data'],['d-forecasting','D. Forecasting'],['e-alerts-community','E. Alerts, advice and community']];
 function dbRows(t){
-  const cid=UI.btCity,s=DATA[cid];
+  const cid=UI.btCity,s=DATA[cid],ci=CITIES.findIndex(c=>c.id===cid),yn=v=>v?'yes':'no',today=new Date(NOW).toISOString().slice(0,10);
+  const profs=Object.entries(S.profiles),uid=name=>S.users.find(u=>u.name===name)?.id??'';
+  const am=S.models.findIndex(m=>m.active);
   switch(t){
-  case'User':return S.users.map(u=>[u.id,u.name,u.email,'(hashed)',u.role,u.status,fmtD(u.created)]);
-  case'HealthProfile':return Object.entries(S.profiles).map(([id,p],i)=>[i+1,id,p.age,(p.cond||[]).join(', ')||'none',p.kids?'yes':'no',(p.acts||[]).join(', '),p.home,p.district||'',p.notify]);
-  case'District':return DIST.slice(0,15).map(d=>[d.id,d.name,d.state,d.lat,d.lng,`${d.poly.length} polygon(s)`,Math.round(d.river.p95)]);
-  case'Location':return CITIES.map(c=>[c.id,c.name,c.state,c.lat,c.lng,Math.round(DATA[c.id].river.p95)]);
-  case'SavedLocation':return Object.entries(S.saved).flatMap(([u,l])=>l.map(x=>[u,x,'—']));
-  case'DataSource':return S.sources.map(x=>[x.id,x.name,x.type,x.endpoint,x.interval,x.active?'active':'paused',fmtFull(x.last)]);
-  case'AirQualityReading':return Array.from({length:12},(_,i)=>{const j=HIST-1-i,P=pollutants(cid,j);return[`${cid}-${j}`,cid,1,fmtFull(s.time[j]),P.pm25.toFixed(1),P.pm10.toFixed(1),P.o3.toFixed(0),P.no2.toFixed(0),P.co.toFixed(2),P.so2.toFixed(1),Math.round(aqi(P.pm25))]});
-  case'WeatherData':return Array.from({length:12},(_,i)=>{const j=HIST-6+i;return[`${cid}-w${j}`,cid,fmtFull(s.time[j]),s.temp[j],s.hum[j],s.wind[j],s.rain[j],j>=HIST?'yes':'no']});
-  case'PredictionModel':return S.models.map(m=>[m.version,'v'+m.version,'Ridge regression',m.days,fmtFull(m.trainedAt),m.mae.toFixed(2),m.rmse.toFixed(2),m.r2.toFixed(3),m.active?'yes':'no']);
-  case'Prediction':return forecast(cid).slice(0,12).map((f,i)=>[i+1,S.models.find(m=>m.active).version,cid,fmtFull(f.time),f.pm.toFixed(1),f.aqi,f.lo,f.hi]);
-  case'Activity':return ACTS.map(a=>[a.id,a.name,intOf(a),a.indoor?'indoor':a.vent?'ventilation':'outdoor']);
-  case'Recommendation':return S.recs.slice(0,15).map(r=>[r.id,r.uid,r.act,r.loc,r.status,r.window,fmtFull(r.time)]);
-  case'Feedback':return S.feedback.map(f=>[f.id,'—',f.uid,f.rating?'helpful':'not helpful',f.comment,fmtFull(f.time)]);
-  case'Notification':return S.notifs.slice(0,15).map(n=>[n.id,n.alert,n.uid,n.msg,n.channel,fmtFull(n.time),n.read?'yes':'no']);
-  case'Alert':return S.alerts.map(a=>[a.id,a.uid,a.loc,a.type||'air',a.type==='flood'?FLOOD[a.thr]:a.thr,a.mode,a.active?'yes':'no']);
-  case'CheckIn':return reports(null,true).slice(0,15).map(x=>[x.id,x.uid??'(sample)',x.loc,x.area,QS[0][2][x.air],x.smoke?'yes':'no',QS[2][2][x.rain],QS[3][2][x.flood],QS[4][2][x.breath],ZONES[x.level].name,x.hidden?'yes':'no',fmtFull(x.time)]);
-  case'FloodRisk':return CITIES.flatMap(c=>[0,1,2].map(d=>{const f=floodScore(c.id,d);return[`${c.id}-${d}`,c.id,f.date,Math.round(f.q),Math.round(f.pct),Math.round(f.next),f.boost,f.score,FLOOD[f.level]]})).slice(0,15);
-  case'RecommendationRule':return S.rules.map(r=>[r.id,r.group,r.int,r.go,r.caution,r.advice]);
+  case'app_user':return S.users.map(u=>[u.id,u.name,u.email,'(hashed)',u.role,u.status,S.scale,fmtD(u.created)]);
+  case'health_profile':return profs.map(([id,p],i)=>[i+1,id,p.age,yn(p.kids),p.home,p.district||'',p.notify]);
+  case'health_condition':return CONDS.map(([id,n])=>[id,n]);
+  case'profile_condition':return profs.flatMap(([,p],i)=>(p.cond||[]).map(c=>[i+1,c]));
+  case'activity':return ACTS.map(a=>[a.id,a.name,intOf(a),yn(a.out),yn(a.kids)]);
+  case'profile_activity':return profs.flatMap(([,p],i)=>(p.acts||[]).map(a=>[i+1,a]));
+  case'saved_location':return Object.entries(S.saved).flatMap(([u,l])=>l.map(x=>[u,x,'—']));
+  case'river_cell':return[...CITIES.map(c=>DATA[c.id].river),...DIST.slice(0,8).map(d=>d.river)].map((r,i)=>[i+1,r.lat??'',r.lng??'',r.years||'',...['p50','p75','p90','p95','p99','max'].map(k=>Math.round(r[k]*100)/100)]);
+  case'district':return DIST.slice(0,15).map((d,i)=>[d.id,d.name,d.state,d.lat,d.lng,`${d.poly.length} polygon(s)`,CITIES.length+i+1]);
+  case'location':return CITIES.map((c,i)=>[c.id,c.name,c.state,c.lat,c.lng,districtOfCity(c.id)?.id||'',i+1]);
+  case'place':if(!PLACES){loadPlaces().then(render);return[]}return PLACES.slice(0,15).map((p,i)=>[i+1,p.n,p.lat,p.lng,DIST[p.d]?.id||p.d,p.pop]);
+  case'data_source':return S.sources.map(x=>[x.id,x.name,x.type,x.endpoint,x.interval,yn(x.active),fmtFull(x.last),x.records]);
+  case'air_quality_reading':return Array.from({length:12},(_,i)=>{const j=HIST-1-i,P=pollutants(cid,j);return[`${cid}-${j}`,cid,'',1,fmtFull(s.time[j]),'no',P.pm25.toFixed(1),P.pm10.toFixed(1),P.o3.toFixed(0),P.no2.toFixed(0),P.co.toFixed(0),P.so2.toFixed(1)]});
+  case'weather_reading':return Array.from({length:12},(_,i)=>{const j=HIST-6+i;return[`${cid}-w${j}`,cid,'',2,fmtFull(s.time[j]),yn(j>=HIST),s.temp[j],s.hum[j],s.wind[j],s.rain[j]]});
+  case'river_discharge':{const r=s.river;return r.dates.map((d,i)=>[ci+1,d,3,r.q[i],yn(d>today)]).slice(-12)}
+  case'flood_risk':return CITIES.flatMap(c=>[0,1,2].map(d=>{const f=floodScore(c.id,d);return[`${c.id}-${d}`,c.id,'',f.date,Math.round(f.q),Math.round(f.pct),Math.round(f.next),f.boost,f.score,FLOOD[f.level],fmtFull(NOW)]})).slice(0,15);
+  case'prediction_model':return S.models.map((m,i)=>[i+1,m.version,'Ridge linear regression (autoregressive)',m.days,fmtFull(m.trainedAt),uid(m.by)||m.by,`${m.w.length} coefficients`,m.mae.toFixed(2),m.rmse.toFixed(2),m.r2!=null?m.r2.toFixed(3):'',m.nTrain,m.nTest,yn(m.active)]);
+  case'model_horizon_score':return am<0?[]:Object.entries(S.models[am].hz||{}).filter(([,r])=>r).map(([h,r])=>[am+1,h,r.n,r.model.toFixed(1),r.persist.toFixed(1),r.daily.toFixed(1)]);
+  case'prediction':return am<0?[]:modelForecast(cid).slice(0,12).map((f,i)=>[i+1,am+1,cid,fmtFull(NOW),fmtFull(f.time),f.pm.toFixed(1),pmOf(f.lo,BP_US).toFixed(1),pmOf(f.hi,BP_US).toFixed(1)]);
+  case'alert':return S.alerts.map(a=>[a.id,a.uid,a.loc,a.type||'air',a.thr,a.mode,yn(a.active),'—']);
+  case'notification':return S.notifs.slice(0,15).map(n=>[n.id,n.uid,n.alert??'',n.msg,n.channel,fmtFull(n.time),yn(n.read)]);
+  case'recommendation_rule':return S.rules.map(r=>[r.id,r.group,r.int,r.go,r.caution,r.advice]);
+  case'recommendation':return S.recs.slice(0,15).map(r=>{const u=S.users.find(x=>x.id===r.uid),a=act(r.act);return[r.id,r.uid,r.act,r.loc,a?S.rules.find(x=>x.group===groupOf(prof(u))&&x.int===intOf(a))?.id??'':'',r.status,r.window||'',r.window?'(see start)':'',fmtFull(r.time)]});
+  case'feedback':return S.feedback.map(f=>[f.id,S.recs.find(r=>r.uid===f.uid&&r.act===f.act&&r.loc===f.loc)?.id??'—',f.uid,f.rating,f.comment,fmtFull(f.time)]);
+  case'check_in':return reports(null,true).slice(0,15).map(x=>[x.id,x.uid??'',x.loc,'',x.area,x.air,yn(x.smoke),x.rain,x.flood,x.breath,x.level,yn(x.sample),yn(x.hidden),fmtFull(x.time)]);
+  case'audit_log':return S.log.slice(0,15).map((l,i)=>[S.log.length-i,uid(l.who),l.what,fmtFull(l.time)]);
+  case'system_setting':return[['forecast_source',JSON.stringify(S.fcSource),2,'—'],['flood_thresholds',JSON.stringify(S.floodT),2,'—']];
   }return[];
 }
 function vAdminDatabase(){
-  const t=SCHEMA.find(x=>x[0]===UI.dbTable),rows=dbRows(t[0]);
-  return`<div class="card"><div class="row between"><h3 style="margin:0">Entity relationship diagram</h3><span class="small muted">${SCHEMA.length} tables · ${RELS.length} relationships · N = many, 1 = one</span></div>
-   <div class="scroll" style="margin-top:12px">${erd()}</div></div>
+  const t=SCHEMA.find(x=>x[0]===UI.dbTable)||SCHEMA[0],rows=dbRows(t[0]);
+  const ev=ERD_VIEWS.find(x=>x[0]===UI.erdView)||ERD_VIEWS[0];
+  return`<div class="card"><div class="row between"><h3 style="margin:0">Entity relationship diagram</h3><div class="row"><span class="small muted">${SCHEMA.length} tables · ${RELS.length} relationships · crow's foot = many, bar = one, circle = optional</span>
+   <select data-chg="erdv" style="width:auto" aria-label="Diagram">${ERD_VIEWS.map(([k,l])=>`<option value="${k}" ${k===ev[0]?'selected':''}>${l}</option>`).join('')}</select></div></div>
+   <div class="scroll" style="margin-top:12px;background:#fff;border-radius:10px;padding:8px"><a href="docs/database/img/erd-${ev[0]}.svg" target="_blank" rel="noopener"><img src="docs/database/img/erd-${ev[0]}.svg" alt="Entity relationship diagram: ${esc(ev[1])}" style="display:block;max-width:100%;height:auto;margin:auto"></a></div>
+   <p class="small muted" style="margin:8px 0 0">Full schema, constraints and data dictionary: <a href="https://github.com/Abbos077/airwise/tree/main/docs/database" target="_blank" rel="noopener">docs/database on GitHub</a>. Click the diagram to open it full size.</p></div>
   <div class="card"><div class="row between"><h3 style="margin:0">Live table data</h3><div class="row"><select data-chg="dbt" style="width:auto;min-width:200px" aria-label="Table">${SCHEMA.map(x=>`<option ${x[0]===t[0]?'selected':''}>${x[0]}</option>`).join('')}</select>
-   ${['AirQualityReading','WeatherData','Prediction'].includes(t[0])?`<select data-chg="btcity" style="width:auto" aria-label="Station">${CITIES.map(c=>`<option value="${c.id}" ${UI.btCity===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}</div></div>
+   ${['air_quality_reading','weather_reading','river_discharge','prediction'].includes(t[0])?`<select data-chg="btcity" style="width:auto" aria-label="Station">${CITIES.map(c=>`<option value="${c.id}" ${UI.btCity===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}</div></div>
    <div class="scroll" style="margin-top:12px"><table><thead><tr>${t[1].map(c=>`<th>${c[0]}${c[1]?` <span class="small" style="color:${c[1].includes('PK')?'#b7791f':'var(--pri)'}">${c[1]}</span>`:''}</th>`).join('')}</tr></thead>
    <tbody>${rows.length?rows.map(r=>`<tr>${r.map(v=>`<td class="small">${esc(v)}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${t[1].length}" class="muted">No rows yet.</td></tr>`}</tbody></table></div>
    <p class="small muted">Rows are read from the prototype's live state, so changes made in the app appear here.</p></div>`;
@@ -1200,6 +1208,7 @@ const CHG={
   trcmp:e=>{UI.trCmp=e.value;render()},
   btcity:e=>{UI.btCity=e.value;render()},
   dbt:e=>{UI.dbTable=e.value;render()},
+  erdv:e=>{UI.erdView=e.value;render()},
   repcity:e=>{UI.repCity=e.value;render()},
   diststate:e=>{UI.distState=e.value;UI.distAll=false;render()},
   altype:e=>{const f=e.form;f.querySelector('.thr-air').hidden=e.value!=='air';f.querySelector('.thr-flood').hidden=e.value!=='flood'},
