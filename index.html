@@ -580,7 +580,7 @@ function lineChart(id,opt){
 const fig=(id,cls='')=>`<div class="fig ${cls}" id="${id}"><svg role="img"></svg><div class="tip" hidden></div></div>`;
 
 /* ============ icons ============ */
-const IC={dash:'M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z',fc:'M3 17l6-6 4 4 8-8M15 7h6v6',act:'M13 4a2 2 0 1 0 0-.01M7 21l3-7 3 3v5M10 14l-1-4 5-2 3 4h3',loc:'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+const IC={sens:'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8',dash:'M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z',fc:'M3 17l6-6 4 4 8-8M15 7h6v6',act:'M13 4a2 2 0 1 0 0-.01M7 21l3-7 3 3v5M10 14l-1-4 5-2 3 4h3',loc:'M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
 tr:'M4 20V10M10 20V4M16 20v-7M22 20H2',bell:'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',ov:'M3 3v18h18M7 15l4-4 3 3 5-6',src:'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
 ai:'M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M6 6h12v12H6zM10 10h4v4h-4z',rule:'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',users:'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M22 21a7 7 0 0 0-4-6.3',db:'M3 5h18v4H3zM3 10h18v4H3zM3 15h18v4H3z',check:'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9',map:'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',out:'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3'};
 const ico=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${IC[k]}"/></svg>`;
@@ -590,14 +590,14 @@ const LOGO=`<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#33b5a
 const NAV={
   guest:[['dashboard','Dashboard','dash'],['map','Risk map','map'],['forecast','Forecast','fc'],['activities','Activities','act'],['locations','Locations','loc'],['trends','Trends','tr']],
   user:[['dashboard','Dashboard','dash'],['checkin','Daily check-in','check'],['map','Risk map','map'],['forecast','Forecast','fc'],['activities','Activities','act'],['locations','Locations','loc'],['trends','Trends','tr'],['alerts','Alerts','bell'],['profile','Health profile','user']],
-  admin:[['admin-overview','Overview','ov'],['admin-sources','Data sources','src'],['admin-model','AI model','ai'],['admin-rules','Rules and thresholds','rule'],['admin-reports','Community reports','check'],['admin-users','Users','users'],['admin-database','Database design','db'],['dashboard','Dashboard','dash'],['map','Risk map','map'],['forecast','Forecast','fc'],['trends','Trends','tr']]};
-const TITLES={checkin:'Daily check-in',map:'Risk map','admin-reports':'Community reports',dashboard:'Today’s conditions',forecast:'72-hour forecast',activities:'Activity recommendations',locations:'Locations',trends:'Historical trends',alerts:'Alerts & notifications',profile:'Health profile','admin-overview':'Admin overview','admin-sources':'Data sources','admin-model':'AI prediction model','admin-rules':'Rules and thresholds','admin-users':'User management','admin-database':'Database design'};
-let UI={mapLayer:'combined',mapCity:null,mapSel:null,mapT:null,mapGo:null,distQ:'',distState:'',distAll:false,repCity:'',authTab:'login',authErr:'',fcDay:0,actFilter:'all',locQ:'',trDays:7,trCmp:'',btCity:'kl',dbTable:'app_user',erdView:'overview',userQ:''};
+  admin:[['admin-overview','Overview','ov'],['admin-sources','Data sources','src'],['admin-model','AI model','ai'],['admin-rules','Rules and thresholds','rule'],['admin-reports','Community reports','check'],['admin-users','Users','users'],['admin-database','Database design','db'],['admin-sensors','Sensor planning','sens'],['dashboard','Dashboard','dash'],['map','Risk map','map'],['forecast','Forecast','fc'],['trends','Trends','tr']]};
+const TITLES={checkin:'Daily check-in',map:'Risk map','admin-reports':'Community reports',dashboard:'Today’s conditions',forecast:'72-hour forecast',activities:'Activity recommendations',locations:'Locations',trends:'Historical trends',alerts:'Alerts & notifications',profile:'Health profile','admin-overview':'Admin overview','admin-sources':'Data sources','admin-model':'AI prediction model','admin-rules':'Rules and thresholds','admin-users':'User management','admin-database':'Database design','admin-sensors':'Sensor planning'};
+let UI={mapLayer:'combined',mapCity:null,mapSel:null,mapT:null,mapGo:null,distQ:'',distState:'',distAll:false,repCity:'',authTab:'login',authErr:'',fcDay:0,actFilter:'all',locQ:'',trDays:7,trCmp:'',btCity:'kl',dbTable:'app_user',sensN:20,sensFair:true,erdView:'overview',userQ:''};
 
 function shell(r,v,body){
   const u=me(),unread=u?S.notifs.filter(n=>n.uid===u.id&&!n.read).length:0;
   const locs=r==='user'?[...new Set([...(S.saved[u.id]||[]),curLoc()])]:CITIES.map(c=>c.id);
-  const nav=NAV[r].map(([k,l,i],idx)=>(r==='admin'&&idx===7?'<div class="sep">User-facing screens</div>':'')+`<a href="#${k}" class="${k===v?'on':''}">${ico(i)}${l}</a>`).join('');
+  const nav=NAV[r].map(([k,l,i],idx)=>(r==='admin'&&k==='dashboard'?'<div class="sep">User-facing screens</div>':'')+`<a href="#${k}" class="${k===v?'on':''}">${ico(i)}${l}</a>`).join('');
   const showLoc=['dashboard','forecast','activities','trends'].includes(v),showSearch=v==='dashboard';
   return`<div class="app"><aside class="side"><div class="brand">${LOGO}AirWise</div><nav class="nav">${nav}</nav>
   <div class="side-foot">${LIVE?'Live data':'Saved snapshot'}: Open-Meteo<br>Updated ${fmtFull(FETCHED)}<br>Signed in as ${esc(r==='guest'?'Guest':r==='admin'?'Administrator':'Registered user')}</div></aside>
@@ -1042,6 +1042,62 @@ function vAdminUsers(){
    <td>${u.id===S.session?'<span class="small muted">You</span>':`<button class="btn ghost sm" data-act="utog" data-v="${u.id}">${u.status==='active'?'Deactivate':'Reactivate'}</button>`}</td></tr>`).join('')||'<tr><td colspan="8" class="muted">No users match.</td></tr>'}</tbody></table></div></div>`;
 }
 
+/* ============ sensor planning (OR-Tools, see scripts/place_sensors.py) ============ */
+let SENS=null,SENS_LOADING=null;
+function loadSensors(){return SENS_LOADING||(SENS_LOADING=fetch('sensors.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()}).then(j=>{SENS=j}).catch(()=>{SENS={error:true}}))}
+const sensFairOn=()=>UI.sensFair&&UI.sensN>=SENS.states;
+const sensPlan=()=>SENS.plans.find(p=>p.n===UI.sensN&&p.fair===sensFairOn())||SENS.plans.find(p=>p.n===UI.sensN);
+const pctOf=(a,b)=>(100*a/b).toFixed(1)+'%';
+function vAdminSensors(){
+  if(!SENS){loadSensors().then(()=>{if(location.hash==='#admin-sensors')render()});return'<div class="card"><div class="empty">Loading the sensor plan…</div></div>'}
+  if(SENS.error)return'<div class="card"><div class="empty">sensors.json could not be loaded. Generate it with <code>python scripts/place_sensors.py</code>.</div></div>';
+  const p=sensPlan(),dm=SENS.demand,sizes=[...new Set(SENS.plans.map(x=>x.n))],gain=100*(p.people-p.naive.people)/dm.people;
+  AFTER.push(drawSensorMap,drawSensorCurve);
+  return`<div class="card"><div class="row between" style="gap:12px;flex-wrap:wrap"><div><h3 style="margin:0">Where should new air sensors go?</h3>
+    <p class="small muted" style="margin:4px 0 0;max-width:640px">CAMS data is a model estimate on a ~10 km grid. Ground sensors measure the real air, but each one costs money. This plan picks the sites that put the most people, weighted by their district's pollution and flood risk, within ${SENS.radiusKm} km of a sensor.</p></div>
+   <div class="row" style="gap:14px;flex-wrap:wrap"><label class="row small" style="gap:8px">Sensors<select data-chg="sensn" style="width:auto">${sizes.map(n=>`<option value="${n}" ${n===UI.sensN?'selected':''}>${n}</option>`).join('')}</select></label>
+    <label class="row small" style="gap:6px"><input type="checkbox" data-chg="sensfair" ${sensFairOn()?'checked':''} ${UI.sensN<SENS.states?'disabled':''}> At least one in every state${UI.sensN<SENS.states?` (needs ${SENS.states}+)`:''}</label></div></div></div>
+  <div class="g4">
+   <div class="card kpi"><div class="small muted">People within ${SENS.radiusKm} km of a sensor</div><div class="v">${pctOf(p.people,dm.people)}</div><div class="small">of the population in populated places</div></div>
+   <div class="card kpi"><div class="small muted">Risk-weighted coverage</div><div class="v">${pctOf(p.weighted,dm.weighted)}</div><div class="small">People × district risk</div></div>
+   <div class="card kpi"><div class="small muted">Better than "biggest towns"</div><div class="v">+${gain.toFixed(1)}</div><div class="small">points; that plan covers ${pctOf(p.naive.people,dm.people)}</div></div>
+   <div class="card kpi"><div class="small muted">Solver</div><div class="v">${p.optimal?'Optimal':'Best found'}</div><div class="small">CP-SAT · ${p.seconds} s${p.optimal?' · proven best':` · within ${(p.gap*100).toFixed(1)}%`}</div></div></div>
+  <div class="card"><div class="row between" style="flex-wrap:wrap;gap:8px"><h3 style="margin:0">Recommended sites</h3>
+    <div class="row small muted" style="gap:16px;flex-wrap:wrap"><span><span class="dot" style="background:var(--pri)"></span> Sensor and its ${SENS.radiusKm} km reach</span><span><span class="dot" style="background:#fdae61"></span> Higher district risk</span></div></div>
+   <div class="mapbox" id="sensbox" style="margin-top:12px"><svg role="img" aria-label="Map of recommended sensor sites"></svg><div class="tip" hidden></div></div></div>
+  <div class="g2"><div class="card"><h3>Coverage as sensors are added</h3><div class="row small muted" style="margin:0 0 8px;gap:16px;flex-wrap:wrap"><span><span class="dot" style="background:var(--pri)"></span> Optimised (OR-Tools)</span><span><span class="dot" style="background:var(--muted)"></span> Biggest towns first</span></div>${fig('sensCurve','short')}</div>
+   <div class="card"><h3>${p.sites.length} sites</h3><div class="scroll" style="max-height:330px"><table class="stack"><thead><tr><th>Site</th><th>District</th><th class="n">Share of people covered</th></tr></thead><tbody>
+   ${p.sites.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td>${esc(dById(x.district)?.name||'')}, ${esc(x.state)}</td><td class="n">${pctOf(x.people,dm.people)}</td></tr>`).join('')}</tbody></table></div></div></div>
+  <div class="card"><h3>How the plan is made</h3><p class="small muted" style="margin-top:0">A maximum coverage model solved with Google OR-Tools (CP-SAT) in <code>scripts/place_sensors.py</code>, which the weekly data update runs. Candidate sites and the people to cover are the ${dm.places} populated places in the GeoNames gazetteer. Each place counts its population times its district's risk: 1 + mean PM2.5 ÷ 35 µg/m³ (Malaysia's 24-hour standard) + 0.5 or 1 if its river reached the 90th or 95th percentile. The solver chooses exactly N sites to maximise the risk-weighted people covered; the optional rule adds at least one site per state, so smaller states are not left out. GeoNames populations overlap (a city and its neighbourhoods are both listed), so treat percentages as relative, not as a headcount. Generated ${fmtFull(SENS.generatedAt*1000)}.</p></div>`;
+}
+function drawSensorMap(){
+  const box=document.getElementById('sensbox');if(!box||!window.d3)return;
+  const p=sensPlan(),W=box.clientWidth,H=box.clientHeight,svg=d3.select(box).select('svg').attr('viewBox',`0 0 ${W} ${H}`),tip=box.querySelector('.tip');svg.selectAll('*').remove();
+  const proj=d3.geoMercator().fitExtent([[12,12],[W-12,H-12]],{type:'MultiPoint',coordinates:VIEWS_BOX.all}),path=d3.geoPath(proj),land=getComputedStyle(document.body).getPropertyValue('--card')||'#fff';
+  const rk=SENS.districtRisk,vals=Object.values(rk).map(r=>r.risk),col=d3.scaleSequential(d3.interpolateYlOrRd).domain([d3.min(vals),d3.max(vals)]);
+  const g=svg.append('g'),tipAt=(e,h)=>{const r=box.getBoundingClientRect();tip.innerHTML=h;tip.hidden=false;tip.style.left=Math.min(e.clientX-r.left+14,W-tip.offsetWidth-6)+'px';tip.style.top=Math.max(6,e.clientY-r.top-tip.offsetHeight-10)+'px'};
+  g.selectAll('path.d').data(DIST).join('path').attr('d',d=>path({type:'MultiPolygon',coordinates:d.poly})).attr('fill',d=>rk[d.id]?col(rk[d.id].risk):'#c3cdd0').attr('fill-opacity',.75).attr('stroke',land).attr('stroke-width',.6).attr('vector-effect','non-scaling-stroke')
+   .on('mousemove',(e,d)=>{const r=rk[d.id];tipAt(e,`<b>${esc(d.name)}</b> · ${esc(d.state)}<br>Risk ${r?r.risk.toFixed(2):'–'}${r?`<br>Mean PM2.5 ${r.pm} µg/m³${r.flood?`<br>River ${r.flood===1?'above 95th':'above 90th'} percentile`:''}`:''}`)}).on('mouseleave',()=>tip.hidden=true);
+  const deg=SENS.radiusKm/111.2;
+  g.append('g').style('pointer-events','none').selectAll('path').data(p.sites).join('path').attr('d',s=>path(d3.geoCircle().center([s.lng,s.lat]).radius(deg)())).attr('fill','var(--pri)').attr('fill-opacity',.14).attr('stroke','var(--pri)').attr('stroke-width',1.2).attr('vector-effect','non-scaling-stroke');
+  const pts=g.append('g').selectAll('circle').data(p.sites).join('circle').attr('cx',s=>proj([s.lng,s.lat])[0]).attr('cy',s=>proj([s.lng,s.lat])[1]).attr('fill','var(--pri)').attr('stroke',land)
+   .on('mousemove',(e,s)=>tipAt(e,`<b>${esc(s.name)}</b><br>${esc(dById(s.district)?.name||'')}, ${esc(s.state)}<br>Covers ${pctOf(s.people,SENS.demand.people)} of people (nearest sensor)`)).on('mouseleave',()=>tip.hidden=true);
+  const zoom=d3.zoom().scaleExtent([1,40]).translateExtent([[0,0],[W,H]]).on('zoom',e=>{const t=e.transform;g.attr('transform',t);pts.attr('r',5/t.k).attr('stroke-width',1.5/t.k)});
+  svg.call(zoom).on('dblclick.zoom',null);
+  svg.call(zoom.transform,d3.zoomIdentity);
+}
+function drawSensorCurve(){
+  const box=document.getElementById('sensCurve');if(!box||!window.d3)return;
+  const W=box.clientWidth,H=box.clientHeight,m={l:40,r:14,t:10,b:30},svg=d3.select(box).select('svg').attr('viewBox',`0 0 ${W} ${H}`),dm=SENS.demand;svg.selectAll('*').remove();
+  const opt=SENS.plans.filter(p=>p.fair===false),x=d3.scaleLinear().domain(d3.extent(opt,p=>p.n)).range([m.l,W-m.r]),y=d3.scaleLinear().domain([0,100]).range([H-m.b,m.t]);
+  svg.append('g').attr('transform',`translate(0,${H-m.b})`).call(d3.axisBottom(x).tickValues(opt.map(p=>p.n)).tickFormat(d=>d)).attr('color','var(--muted)');
+  svg.append('g').attr('transform',`translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(d=>d+'%')).attr('color','var(--muted)');
+  const line=f=>d3.line().x(p=>x(p.n)).y(p=>y(100*f(p)/dm.people))(opt);
+  svg.append('path').attr('d',line(p=>p.naive.people)).attr('fill','none').attr('stroke','var(--muted)').attr('stroke-width',2).attr('stroke-dasharray','5 4');
+  svg.append('path').attr('d',line(p=>p.people)).attr('fill','none').attr('stroke','var(--pri)').attr('stroke-width',2.5);
+  const cur=opt.find(p=>p.n===UI.sensN);if(cur)svg.append('circle').attr('cx',x(cur.n)).attr('cy',y(100*cur.people/dm.people)).attr('r',5).attr('fill','var(--pri)');
+}
+
 /* ============ database design ============ */
 const SCHEMA=[
  ['app_user',[['user_id','PK'],['full_name',''],['email',''],['password_hash',''],['role',''],['status',''],['preferred_scale',''],['created_at','']]],
@@ -1122,7 +1178,7 @@ function vAdminDatabase(){
    <p class="small muted">Rows are read from the prototype's live state, so changes made in the app appear here.</p></div>`;
 }
 
-const VIEWS={checkin:vCheckin,map:vMap,'admin-reports':vAdminReports,dashboard:vDashboard,forecast:vForecast,activities:vActivities,locations:vLocations,trends:vTrends,alerts:vAlerts,profile:vProfile,'admin-overview':vAdminOverview,'admin-sources':vAdminSources,'admin-model':vAdminModel,'admin-rules':vAdminRules,'admin-users':vAdminUsers,'admin-database':vAdminDatabase};
+const VIEWS={checkin:vCheckin,map:vMap,'admin-reports':vAdminReports,dashboard:vDashboard,forecast:vForecast,activities:vActivities,locations:vLocations,trends:vTrends,alerts:vAlerts,profile:vProfile,'admin-overview':vAdminOverview,'admin-sources':vAdminSources,'admin-model':vAdminModel,'admin-rules':vAdminRules,'admin-users':vAdminUsers,'admin-database':vAdminDatabase,'admin-sensors':vAdminSensors};
 
 /* ============ render ============ */
 let lastView='';
@@ -1188,6 +1244,8 @@ const CHG={
   loc:e=>{S.selLoc=e.value;save();render()},
   trcmp:e=>{UI.trCmp=e.value;render()},
   btcity:e=>{UI.btCity=e.value;render()},
+  sensn:e=>{UI.sensN=+e.value;render()},
+  sensfair:e=>{UI.sensFair=e.checked;render()},
   dbt:e=>{UI.dbTable=e.value;render()},
   erdv:e=>{UI.erdView=e.value;render()},
   repcity:e=>{UI.repCity=e.value;render()},
