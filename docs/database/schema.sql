@@ -1,4 +1,4 @@
--- AirWise database schema (PostgreSQL 15+, works as-is on Supabase)
+-- AirWise database schema (PostgreSQL 15+; on Supabase run supabase.sql, which adds row level security)
 --
 -- Five areas:
 --   A. Users and personalisation   app_user, health_profile, health_condition, profile_condition,
@@ -354,7 +354,7 @@ CREATE TABLE system_setting (
 -- Concentration is rounded to 0.1 µg/m³ first, as both agencies do. The inner round(…, 6)
 -- stops division noise turning an exact .5 (e.g. PM2.5 43.8 -> API 75.5) into .4999.
 CREATE FUNCTION pm25_index(pm numeric, scale text) RETURNS integer
-LANGUAGE sql IMMUTABLE STRICT AS $$
+LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
     SELECT CASE WHEN c <= ch THEN round(round((ih - il) / (ch - cl) * (c - cl) + il, 6))::int ELSE 500 END
     FROM (SELECT round(greatest(pm, 0), 1) AS c) x,
     LATERAL (
@@ -370,18 +370,19 @@ LANGUAGE sql IMMUTABLE STRICT AS $$
 $$;
 
 CREATE FUNCTION api_category(api integer) RETURNS text
-LANGUAGE sql IMMUTABLE STRICT AS $$
+LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
     SELECT CASE WHEN api <= 50 THEN 'Good' WHEN api <= 100 THEN 'Moderate' WHEN api <= 200 THEN 'Unhealthy'
                 WHEN api <= 300 THEN 'Very unhealthy' ELSE 'Hazardous' END
 $$;
 
 -- Latest measured (not forecast) air quality per city, as on the dashboard.
-CREATE VIEW current_air AS
+-- security_invoker: the view uses the caller's permissions, so row level security still applies.
+CREATE VIEW current_air WITH (security_invoker = true) AS
 SELECT DISTINCT ON (r.location_id)
        r.location_id, l.name, r.observed_at, r.pm25,
-       pm25_index(r.pm25, 'my') AS malaysia_api,
-       api_category(pm25_index(r.pm25, 'my')) AS category,
-       pm25_index(r.pm25, 'us') AS us_aqi
+       public.pm25_index(r.pm25, 'my') AS malaysia_api,
+       public.api_category(public.pm25_index(r.pm25, 'my')) AS category,
+       public.pm25_index(r.pm25, 'us') AS us_aqi
 FROM air_quality_reading r
 JOIN location l USING (location_id)
 WHERE r.location_id IS NOT NULL AND NOT r.is_forecast
