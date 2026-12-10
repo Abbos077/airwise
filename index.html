@@ -187,9 +187,11 @@ function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1
 const BP_US=[[0,9,0,50],[9.1,35.4,51,100],[35.5,55.4,101,150],[55.5,125.4,151,200],[125.5,225.4,201,300],[225.5,325.4,301,500]];
 /* DOE "Pengiraan Indeks Pencemar Udara (IPU)", PM2.5 sub-index (24-hour average, µg/m³) */
 const BP_MY=[[0,12,0,50],[12.1,75.5,51,100],[75.6,150.4,101,200],[150.5,250.4,201,300],[250.5,350.4,301,400],[350.5,500.4,401,500]];
-function idxOf(pm,bp){pm=Math.max(0,Math.round(pm*10)/10);for(const[cl,ch,il,ih]of bp){if(pm<=ch)return Math.round((ih-il)/(ch-cl)*(pm-cl)+il)}return 500}
-function pmOf(v,bp){v=Math.max(0,v);for(const[cl,ch,il,ih]of bp){if(v<=ih)return cl+(Math.max(v,il)-il)*(ch-cl)/(ih-il)}return bp[bp.length-1][1]}
-function aqi(pm){return idxOf(pm,BP_US)}
+function idxOf(pm,bp,raw){pm=Math.max(0,Math.round(pm*10)/10);for(const[cl,ch,il,ih]of bp){if(pm<=ch){const v=(ih-il)/(ch-cl)*(pm-cl)+il;return raw?v:Math.round(v)}}
+  const[cl,ch,il,ih]=bp[bp.length-1];return raw?(ih-il)/(ch-cl)*(pm-cl)+il:500}
+function pmOf(v,bp){v=Math.max(0,v);for(const[cl,ch,il,ih]of bp){if(v<=ih)return cl+(Math.max(v,il)-il)*(ch-cl)/(ih-il)}const[cl,ch,il,ih]=bp[bp.length-1];return cl+(v-il)*(ch-cl)/(ih-il)}
+/* internal US AQI is kept unrounded: rounding it first and converting to the Malaysia API afterwards was off by one */
+function aqi(pm){return idxOf(pm,BP_US,true)}
 const CATS_US=[
 {max:50,name:'Good',c:'#3bb54a',t:'#0d2a12',msg:'Air quality is satisfactory. A great time to be outdoors.'},
 {max:100,name:'Moderate',c:'#f2c80f',t:'#3a2f00',msg:'Acceptable for most people. Unusually sensitive people should limit long, intense outdoor exertion.'},
@@ -210,7 +212,7 @@ const SCALES={
 let SC=SCALES.my,CATS=SC.cats;
 function setScale(id){SC=SCALES[id]||SCALES.my;CATS=SC.cats}
 /* D: internal US AQI value -> number shown on the chosen scale; U: shown number -> internal US AQI */
-const D=a=>SC.id==='us'?a:idxOf(pmOf(a,BP_US),SC.bp);
+const D=a=>SC.id==='us'?Math.min(500,Math.round(a)):idxOf(pmOf(a,BP_US),SC.bp);
 const U=v=>SC.id==='us'?v:aqi(pmOf(v,SC.bp));
 const catD=v=>CATS.find(c=>v<=c.max)||CATS[CATS.length-1];
 const cat=a=>catD(D(a));
@@ -1106,7 +1108,7 @@ function dbRows(t){
   case'Location':return CITIES.map(c=>[c.id,c.name,c.state,c.lat,c.lng,Math.round(DATA[c.id].river.p95)]);
   case'SavedLocation':return Object.entries(S.saved).flatMap(([u,l])=>l.map(x=>[u,x,'—']));
   case'DataSource':return S.sources.map(x=>[x.id,x.name,x.type,x.endpoint,x.interval,x.active?'active':'paused',fmtFull(x.last)]);
-  case'AirQualityReading':return Array.from({length:12},(_,i)=>{const j=HIST-1-i,P=pollutants(cid,j);return[`${cid}-${j}`,cid,1,fmtFull(s.time[j]),P.pm25.toFixed(1),P.pm10.toFixed(1),P.o3.toFixed(0),P.no2.toFixed(0),P.co.toFixed(2),P.so2.toFixed(1),aqi(P.pm25)]});
+  case'AirQualityReading':return Array.from({length:12},(_,i)=>{const j=HIST-1-i,P=pollutants(cid,j);return[`${cid}-${j}`,cid,1,fmtFull(s.time[j]),P.pm25.toFixed(1),P.pm10.toFixed(1),P.o3.toFixed(0),P.no2.toFixed(0),P.co.toFixed(2),P.so2.toFixed(1),Math.round(aqi(P.pm25))]});
   case'WeatherData':return Array.from({length:12},(_,i)=>{const j=HIST-6+i;return[`${cid}-w${j}`,cid,fmtFull(s.time[j]),s.temp[j],s.hum[j],s.wind[j],s.rain[j],j>=HIST?'yes':'no']});
   case'PredictionModel':return S.models.map(m=>[m.version,'v'+m.version,'Ridge regression',m.days,fmtFull(m.trainedAt),m.mae.toFixed(2),m.rmse.toFixed(2),m.r2.toFixed(3),m.active?'yes':'no']);
   case'Prediction':return forecast(cid).slice(0,12).map((f,i)=>[i+1,S.models.find(m=>m.active).version,cid,fmtFull(f.time),f.pm.toFixed(1),f.aqi,f.lo,f.hi]);
