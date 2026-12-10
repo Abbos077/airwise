@@ -36,3 +36,18 @@ Sensor planning (Google OR-Tools)
         pip install ortools
         python scripts/place_sensors.py      (writes sensors.json)
   The weekly "Update data" Action reruns it so the plan follows the latest data.
+
+Database (Supabase)
+  Every screen that saves something (sign in, register, health profile, saved
+  places, alerts, notifications, check-ins, feedback, admin rules, users, data
+  sources, model versions) reads and writes the Supabase database through one
+  Edge Function: supabase/functions/api. The website holds no database key; it
+  signs in and sends a session token signed by the function.
+
+  One-time setup, from the repository root:
+        supabase login
+        supabase link --project-ref <your project ref>
+        supabase secrets set AIRWISE_SESSION_SECRET=<a long random string>
+        supabase functions deploy api --no-verify-jwt
+  Then run docs/database/supabase.sql once in the SQL editor (tables + data).
+  The function reads the database URL from Supabase itself (SUPABASE_DB_URL).

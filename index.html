@@ -450,6 +450,44 @@ let S;
 try{S=Object.assign(DEF(),JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){S=DEF()}
 setScale(S.scale);
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+if(typeof S.session==='number'&&!S.token)S.session=null;
+
+/* ============ database: Supabase Edge Function (supabase/functions/api) ============ */
+const API_URL='https://ibpvndaquvrqjofiqkyo.supabase.co/functions/v1/api';
+let DB_OK=false;
+async function api(op,body={}){
+  let r;
+  try{r=await fetch(API_URL,{method:'POST',headers:{'content-type':'application/json',...(S.token?{'x-airwise-token':S.token}:{})},body:JSON.stringify({op,...body})})}
+  catch(e){throw new Error('Can’t reach the database. Check your connection and try again.')}
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401&&S.token&&op!=='login'){S.token=null;S.session=null;save();toast('Your session ended. Please sign in again.');history.replaceState(null,'','#');render()}
+  if(!r.ok)throw new Error(j.error||'Database error '+r.status);
+  return j;
+}
+const dbw=(op,body)=>S.token?api(op,body).catch(e=>toast(e.message)):Promise.resolve();
+const jitter=id=>{const x=Math.sin(id*12.9898)*43758.5453;return x-Math.floor(x)};
+const ciOut=c=>({...c,dx:jitter(c.id)*2-1,dy:jitter(c.id+7)*2-1});
+function applyPublic(p){
+  S.rules=p.rules;S.actInt=p.actInt;S.floodT=p.floodT;S.fcSource=p.fcSource;
+  S.checkins=p.checkins.map(ciOut);S.sources=p.sources.map(x=>({...x,last:x.last??0}));
+  if(p.models.length)S.models=p.models.map(m=>({...(S.models.find(x=>x.version===m.version)||{}),...m}));
+  FC={};
+}
+function applyState(st){
+  const old=S.profiles||{};
+  S.users=st.users;S.saved=st.saved;S.alerts=st.alerts;S.feedback=st.feedback;S.log=st.log;
+  S.profiles=Object.fromEntries(Object.entries(st.profiles).map(([k,p])=>[k,{...p,place:old[k]?.place||null}]));
+  S.notifs=st.notifs.map(n=>({...n,key:Date.now()-n.time<6*HOUR?n.alert+'|'+Math.floor(NOW/(6*HOUR)):null}));
+  const hid=(st.hiddenCheckins||[]).map(ciOut);
+  S.hidden=[...(S.hidden||[]).filter(id=>String(id).startsWith('s-')),...hid.map(c=>String(c.id))];
+  S.checkins=[...S.checkins,...hid];
+  S.session=st.me;const u=me();if(u?.scale){S.scale=u.scale;setScale(S.scale)}
+}
+async function syncDB(){
+  try{applyPublic(await api('public'));if(S.token)applyState(await api('state'));DB_OK=true}
+  catch(e){DB_OK=false;console.warn('Database unavailable',e)}
+  save();
+}
 const nid=()=>++S.nextId;
 const log=what=>{const u=me();S.log.unshift({time:Date.now(),who:u?u.name:'Guest',what});S.log=S.log.slice(0,200)};
 const me=()=>typeof S.session==='number'?S.users.find(u=>u.id===S.session):null;
@@ -495,7 +533,7 @@ function recommend(cid,p){
     if(a>150)extra.push('Wear a well-fitted N95 mask if you must be outdoors.');
     else if(a>100&&g==='Sensitive')extra.push('Consider a mask near busy roads.');
     if(p&&(p.cond||[]).includes('asthma')&&a>100)extra.push('Carry your reliever inhaler.');
-    out.push({act:x,status,group:g,rule,window,advice,extra:extra.join(' ')});
+    out.push({act:x,status,group:g,rule,window,bw:w,advice,extra:extra.join(' ')});
   }
   return out;
 }
@@ -523,7 +561,7 @@ const catPill=a=>{const k=cat(a);return`<span class="pill" style="background:col
 
 /* ============ alerts ============ */
 function checkAlerts(uid,manual){
-  const u=S.users.find(x=>x.id===uid),p=prof(u);let n=0;
+  const u=S.users.find(x=>x.id===uid),p=prof(u),fresh=[];let n=0;
   for(const al of S.alerts.filter(a=>a.uid===uid&&a.active)){
     const c=city(al.loc),cur=nowAqi(al.loc),fc=forecast(al.loc).slice(0,24),pk=fc.reduce((m,f)=>f.aqi>m.aqi?f:m,fc[0]);
     let msg=null;
@@ -536,8 +574,9 @@ function checkAlerts(uid,manual){
     if(!msg)continue;
     const key=al.id+'|'+Math.floor(NOW/(6*HOUR));
     if(S.notifs.some(x=>x.key===key))continue;
-    S.notifs.unshift({id:nid(),key,uid,alert:al.id,msg,channel:p?.notify==='email'?'Email (simulated) + in-app':'In-app',time:Date.now(),read:false});n++;
+    const nt={id:nid(),key,uid,alert:al.id,msg,channel:p?.notify==='email'?'Email (simulated) + in-app':'In-app',time:Date.now(),read:false};S.notifs.unshift(nt);fresh.push(nt);n++;
   }
+  if(fresh.length&&uid===me()?.id)dbw('notify',{items:fresh.map(x=>({alert:x.alert,msg:x.msg,key:x.key,email:p?.notify==='email'}))}).then(r=>{for(const d of r?.notifs||[]){const x=S.notifs.find(y=>y.key===d.key&&y.alert===d.alert);if(x)x.id=d.id}save()});
   save();if(manual)toast(n?`${n} new notification${n>1?'s':''}`:'No alerts triggered right now');
   return n;
 }
@@ -715,7 +754,8 @@ function vForecast(){
 function vActivities(){
   const cid=curLoc(),u=me(),p=prof(u),grp=groupOf(p),a=nowAqi(cid);
   let recs=recommend(cid,p);
-  if(u){for(const r of recs){const key=`${u.id}|${r.act.id}|${cid}|${NOW}`;if(!S.recs.some(x=>x.key===key))S.recs.unshift({id:nid(),key,uid:u.id,act:r.act.id,loc:cid,status:r.status,window:r.window,time:NOW})}S.recs=S.recs.slice(0,300);save()}
+  if(u){const fresh=[];for(const r of recs){const key=`${u.id}|${r.act.id}|${cid}|${NOW}`;if(!S.recs.some(x=>x.key===key)){S.recs.unshift({id:nid(),key,uid:u.id,act:r.act.id,loc:cid,status:r.status,window:r.window,time:NOW});fresh.push({act:r.act.id,loc:cid,status:r.status,from:r.bw?.start,to:r.bw?r.bw.end+HOUR:null})}}
+    S.recs=S.recs.slice(0,300);save();if(fresh.length)dbw('recs',{items:fresh})}
   const pref=p?.acts||[];
   if(UI.actFilter==='pref')recs=recs.filter(r=>pref.includes(r.act.id));
   if(UI.actFilter==='out')recs=recs.filter(r=>r.act.out);
@@ -1206,21 +1246,21 @@ const A={
   demo:b=>{const f=$('form[data-form=login]');f.email.value=b.dataset.e;f.pw.value=b.dataset.p;f.requestSubmit()},
   guest:()=>{S.session='guest';save();go('dashboard')},
   signin:()=>{S.session=null;UI.authTab='login';save();history.replaceState(null,'','#');render()},
-  logout:()=>{log('signed out');S.session=null;S.selLoc=null;UI.authTab='login';save();history.replaceState(null,'','#');render()},
+  logout:()=>{log('signed out');dbw('log',{what:'signed out'});S.token=null;S.session=null;S.selLoc=null;UI.authTab='login';save();history.replaceState(null,'','#');render()},
   fcday:b=>{UI.fcDay=+b.dataset.v;render()},
   actf:b=>{UI.actFilter=b.dataset.v;render()},
   trdays:b=>{UI.trDays=+b.dataset.v;render()},
-  save:b=>{const u=me(),l=S.saved[u.id]=S.saved[u.id]||[],id=b.dataset.v;if(l.includes(id)){S.saved[u.id]=l.filter(x=>x!==id);toast(city(id).name+' removed from saved locations')}else{l.push(id);toast(city(id).name+' saved')}save();render()},
+  save:b=>{const u=me(),l=S.saved[u.id]=S.saved[u.id]||[],id=b.dataset.v;const on=!l.includes(id);if(!on){S.saved[u.id]=l.filter(x=>x!==id);toast(city(id).name+' removed from saved locations')}else{l.push(id);toast(city(id).name+' saved')}dbw('saveLocation',{loc:id,on});save();render()},
   view:b=>{S.selLoc=b.dataset.v;save();go('dashboard')},
   thr:b=>{$('form[data-form=alert]').thr.value=b.dataset.v},
   check:()=>{checkAlerts(me().id,true);render()},
-  altog:b=>{const a=S.alerts.find(x=>x.id==b.dataset.v);a.active=!a.active;save();render()},
+  altog:b=>{const a=S.alerts.find(x=>x.id==b.dataset.v);a.active=!a.active;dbw('alertToggle',{id:a.id});save();render()},
   aldel:b=>{modal(`<h3>Delete this alert?</h3><p class="muted" style="margin:0">You will stop receiving notifications for it.</p><div class="row"><button class="btn danger" data-act="aldel2" data-v="${b.dataset.v}">Delete</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
-  aldel2:b=>{S.alerts=S.alerts.filter(x=>x.id!=b.dataset.v);save();closeModal();toast('Alert deleted');render()},
-  read:b=>{S.notifs.find(n=>n.id==b.dataset.v).read=true;save();render()},
-  readall:()=>{S.notifs.filter(n=>n.uid===me().id).forEach(n=>n.read=true);save();render()},
+  aldel2:b=>{S.alerts=S.alerts.filter(x=>x.id!=b.dataset.v);dbw('alertDelete',{id:+b.dataset.v});save();closeModal();toast('Alert deleted');render()},
+  read:b=>{S.notifs.find(n=>n.id==b.dataset.v).read=true;dbw('notifRead',{id:+b.dataset.v});save();render()},
+  readall:()=>{S.notifs.filter(n=>n.uid===me().id).forEach(n=>n.read=true);dbw('notifRead',{id:'all'});save();render()},
   fb:b=>{const a=act(b.dataset.a),good=b.dataset.r==='1';modal(`<h3>${good?'Glad it helped':'Sorry it missed'}: ${esc(a.name)}</h3><label class="f">${good?'Anything to add? (optional)':'What was wrong? (optional)'}<textarea id="fbText" maxlength="300"></textarea></label><div class="row"><button class="btn" data-act="fbsend" data-a="${a.id}" data-r="${b.dataset.r}">Send feedback</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
-  fbsend:b=>{const u=me();S.feedback.push({id:nid(),uid:u.id,act:b.dataset.a,loc:curLoc(),rating:+b.dataset.r,comment:$('#fbText').value.trim(),time:Date.now()});log('rated a recommendation');save();closeModal();toast('Thanks, your feedback helps improve recommendations')},
+  fbsend:b=>{const u=me(),fb={id:nid(),uid:u.id,act:b.dataset.a,loc:curLoc(),rating:+b.dataset.r,comment:$('#fbText').value.trim(),time:Date.now()};S.feedback.push(fb);dbw('feedback',{act:fb.act,loc:fb.loc,rating:fb.rating,comment:fb.comment});log('rated a recommendation');save();closeModal();toast('Thanks, your feedback helps improve recommendations')},
   mclose:closeModal,
   mapcity:b=>{const d=districtOfCity(b.dataset.v);UI.mapSel=d?.id;UI.mapGo=d?.id;if(location.hash!=='#map')location.hash='map';else render()},
   maplayer:b=>{UI.mapLayer=b.dataset.v;render()},
@@ -1231,13 +1271,13 @@ const A={
   mapzoom:b=>{if(MAPZ)MAPZ.svg.transition().duration(300).call(MAPZ.zoom.scaleBy,b.dataset.v==='in'?1.8:1/1.8)},
   distpick:b=>{selectDistrict(b.dataset.v,true);document.getElementById('mapbox')?.scrollIntoView({behavior:'smooth',block:'center'})},
   distall:()=>{UI.distAll=true;render()},
-  sethome:b=>{const p=S.profiles[me().id],pl=UI.place&&DIST[UI.place.d]?.id===b.dataset.v&&UI.place.kind!=='district'?UI.place:null;p.district=b.dataset.v;p.place=pl?{n:pl.n,lat:pl.lat,lng:pl.lng}:null;save();toast((pl?pl.n:dById(b.dataset.v).name)+' is now your area');selectDistrict(b.dataset.v)},
-  rephide:b=>{const id=b.dataset.v,h=S.hidden=S.hidden||[];const i=h.indexOf(id);if(i>=0){h.splice(i,1);log('restored a community report')}else{h.push(id);log('hid a community report')}save();render()},
-  sync:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);log('refreshed '+s.name);save();try{localStorage.removeItem(LIVE_KEY)}catch(e){}toast('Reloading live data…');setTimeout(()=>location.reload(),600)},
-  srctog:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);s.active=!s.active;log((s.active?'activated ':'paused ')+s.name);save();render()},
-  activate:b=>{const m=S.models.find(x=>x.version==b.dataset.v);S.models.forEach(x=>x.active=false);m.active=true;MODEL={w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,days:m.days,nTrain:m.nTrain,nTest:m.nTest,...evalHorizons(m.w,splitOf(m.days).split)};FC={};log('activated model v'+m.version);save();toast('Model v'+m.version+' is now active');render()},
-  utog:b=>{const u=S.users.find(x=>x.id==b.dataset.v);u.status=u.status==='active'?'inactive':'active';log((u.status==='active'?'reactivated ':'deactivated ')+u.name);save();render()},
-  reset:()=>{modal(`<h3>Reset all demo data?</h3><p class="muted" style="margin:0">Accounts, alerts, feedback, rules and model versions go back to their starting state.</p><div class="row"><button class="btn danger" data-act="reset2">Reset</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
+  sethome:b=>{const p=S.profiles[me().id],pl=UI.place&&DIST[UI.place.d]?.id===b.dataset.v&&UI.place.kind!=='district'?UI.place:null;p.district=b.dataset.v;p.place=pl?{n:pl.n,lat:pl.lat,lng:pl.lng}:null;dbw('home',{district:b.dataset.v});save();toast((pl?pl.n:dById(b.dataset.v).name)+' is now your area');selectDistrict(b.dataset.v)},
+  rephide:b=>{const id=b.dataset.v,h=S.hidden=S.hidden||[];const i=h.indexOf(id);if(i>=0){h.splice(i,1);log('restored a community report')}else{h.push(id);log('hid a community report')}if(!id.startsWith('s-'))dbw('reportHide',{id:+id,hidden:i<0});save();render()},
+  sync:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);log('refreshed '+s.name);save();try{localStorage.removeItem(LIVE_KEY)}catch(e){}toast('Reloading live data…');dbw('sourceSync',{id:s.id}).finally(()=>setTimeout(()=>location.reload(),300))},
+  srctog:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);s.active=!s.active;log((s.active?'activated ':'paused ')+s.name);dbw('sourceToggle',{id:s.id});save();render()},
+  activate:b=>{const m=S.models.find(x=>x.version==b.dataset.v);S.models.forEach(x=>x.active=false);m.active=true;MODEL={w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,days:m.days,nTrain:m.nTrain,nTest:m.nTest,...evalHorizons(m.w,splitOf(m.days).split)};FC={};log('activated model v'+m.version);dbw('modelActivate',{version:m.version});save();toast('Model v'+m.version+' is now active');render()},
+  utog:b=>{const u=S.users.find(x=>x.id==b.dataset.v);u.status=u.status==='active'?'inactive':'active';log((u.status==='active'?'reactivated ':'deactivated ')+u.name);dbw('userUpdate',{id:u.id,status:u.status});save();render()},
+  reset:()=>{modal(`<h3>Clear this browser’s data?</h3><p class="muted" style="margin:0">Signs you out and clears settings saved in this browser. Data in the database is not changed.</p><div class="row"><button class="btn danger" data-act="reset2">Reset</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
   reset2:()=>{try{localStorage.removeItem(KEY)}catch(e){}location.hash='';location.reload()}
 };
 const CHG={
@@ -1251,47 +1291,52 @@ const CHG={
   repcity:e=>{UI.repCity=e.value;render()},
   diststate:e=>{UI.distState=e.value;UI.distAll=false;render()},
   altype:e=>{const f=e.form;f.querySelector('.thr-air').hidden=e.value!=='air';f.querySelector('.thr-flood').hidden=e.value!=='flood'},
-  scale:e=>{S.scale=e.value;setScale(S.scale);save();render()},
-  fcsrc:e=>{S.fcSource=e.value;FC={};log('set the user-facing forecast to '+SRC_NAME());save();toast('Users now see the '+SRC_NAME());render()},
-  urole:e=>{const u=S.users.find(x=>x.id==e.dataset.v);u.role=e.value;log(`changed ${u.name}'s role to ${e.value}`);save();toast('Role updated');render()}
+  scale:e=>{S.scale=e.value;setScale(S.scale);dbw('scale',{scale:S.scale});save();render()},
+  fcsrc:e=>{S.fcSource=e.value;FC={};log('set the user-facing forecast to '+SRC_NAME());dbw('forecastSource',{value:S.fcSource});save();toast('Users now see the '+SRC_NAME());render()},
+  urole:e=>{const u=S.users.find(x=>x.id==e.dataset.v);u.role=e.value;log(`changed ${u.name}'s role to ${e.value}`);dbw('userUpdate',{id:u.id,role:u.role});save();toast('Role updated');render()}
 };
 const INP={psearch:e=>{loadPlaces().then(()=>showSugg(e));showSugg(e)},distq:e=>{UI.distQ=e.value;UI.distAll=false;rerenderKeep(e)},locq:e=>{UI.locQ=e.value;rerenderKeep(e)},userq:e=>{UI.userQ=e.value;rerenderKeep(e)}};
 function rerenderKeep(e){const k=e.dataset.inp,pos=e.selectionStart;render();const n=document.querySelector(`[data-inp=${k}]`);if(n){n.focus();n.setSelectionRange(pos,pos)}}
 const FORMS={
-  login:f=>{const e=f.email.value.trim().toLowerCase(),u=S.users.find(x=>x.email===e);
+  login:async f=>{const e=f.email.value.trim().toLowerCase();
     if(!e||!f.pw.value){UI.authErr='Enter your email and password.';return render()}
-    if(!u||u.pw!==f.pw.value){UI.authErr='Email or password is incorrect.';return render()}
-    if(u.status!=='active'){UI.authErr='This account has been deactivated. Contact the administrator.';return render()}
-    S.session=u.id;S.selLoc=null;UI.authErr='';log('signed in');
+    const btn=f.querySelector('button[type=submit]');if(btn){btn.disabled=true;btn.textContent='Signing in…'}
+    try{const st=await api('login',{email:e,pw:f.pw.value});S.token=st.token;applyState(st);DB_OK=true}
+    catch(err){UI.authErr=err.message;return render()}
+    const u=me();S.selLoc=null;UI.authErr='';log('signed in');
     const n=u.role==='user'?checkAlerts(u.id):0;save();go(u.role==='admin'?'admin-overview':'dashboard');if(n)toast(`You have ${n} new alert${n>1?'s':''}`)},
-  register:f=>{const name=f.name.value.trim(),e=f.email.value.trim().toLowerCase(),pw=f.pw.value;
-    const err=!name?'Enter your name.':!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)?'Enter a valid email address.':S.users.some(u=>u.email===e)?'An account with this email already exists.':pw.length<6?'Password must be at least 6 characters.':pw!==f.pw2.value?'Passwords do not match.':'';
+  register:async f=>{const name=f.name.value.trim(),e=f.email.value.trim().toLowerCase(),pw=f.pw.value;
+    const err=!name?'Enter your name.':!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)?'Enter a valid email address.':pw.length<6?'Password must be at least 6 characters.':pw!==f.pw2.value?'Passwords do not match.':'';
     if(err){UI.authErr=err;return render()}
-    const id=nid();S.users.push({id,name,email:e,pw,role:'user',status:'active',created:Date.now()});
-    S.profiles[id]={age:'adult',cond:[],kids:false,acts:['walk'],home:'kl',notify:'inapp'};S.saved[id]=['kl'];
-    S.session=id;UI.authErr='';log('registered a new account');save();go('profile');toast('Account created. Tell us about your health so advice fits you.')},
-  profile:f=>{const u=me(),fd=new FormData(f);
-    if(f.pwnew.value){if(f.pwold.value!==u.pw)return toast('Current password is incorrect');if(f.pwnew.value.length<6)return toast('New password must be at least 6 characters');u.pw=f.pwnew.value}
+    try{const st=await api('register',{name,email:e,pw});S.token=st.token;applyState(st);DB_OK=true}
+    catch(x){UI.authErr=x.message;return render()}
+    UI.authErr='';log('registered a new account');save();go('profile');toast('Account created. Tell us about your health so advice fits you.')},
+  profile:async f=>{const u=me(),fd=new FormData(f);
+    if(f.pwnew.value&&f.pwnew.value.length<6)return toast('New password must be at least 6 characters');
+    const np={age:fd.get('age')||'adult',cond:fd.getAll('cond'),kids:f.kids.checked,acts:fd.getAll('acts'),home:fd.get('home'),district:fd.get('district')||'',notify:fd.get('notify')};
+    try{await api('profile',{name:f.name.value.trim(),profile:np,pwold:f.pwold.value,pwnew:f.pwnew.value})}catch(e){return toast(e.message)}
     u.name=f.name.value.trim()||u.name;
-    S.profiles[u.id]={age:fd.get('age')||'adult',cond:fd.getAll('cond'),kids:f.kids.checked,acts:fd.getAll('acts'),home:fd.get('home'),district:fd.get('district')||'',notify:fd.get('notify')};
+    S.profiles[u.id]={...np,place:S.profiles[u.id]?.place||null};
     const sv=S.saved[u.id]=S.saved[u.id]||[];if(!sv.includes(fd.get('home')))sv.push(fd.get('home'));
     log('updated health profile');save();toast('Profile saved. You are in the '+groupOf(S.profiles[u.id])+' group.');render()},
-  checkin:f=>{const u=me(),fd=new FormData(f),x={loc:fd.get('loc'),area:String(fd.get('area')||'').trim().slice(0,40)};
+  checkin:async f=>{const u=me(),fd=new FormData(f),x={loc:fd.get('loc'),area:String(fd.get('area')||'').trim().slice(0,40)};
     for(const[k]of QS){const v=fd.get(k);if(v==null)return toast('Please answer every question');x[k]=+v}
     S.checkins=S.checkins||[];const old=S.checkins.find(c=>c.uid===u.id&&dayKey(c.time)===dayKey(Date.now()));
-    if(old)Object.assign(old,x,{time:Date.now()});else S.checkins.push({id:nid(),uid:u.id,name:firstName(u.name),...x,dx:Math.random()*2-1,dy:Math.random()*2-1,time:Date.now()});
+    let r;try{r=await api('checkin',{...x,district:districtOfCity(x.loc)?.id||null,level:ciLevel(x)})}catch(e){return toast(e.message)}
+    S.checkins=S.checkins.filter(c=>!(c.uid===u.id&&dayKey(c.time)===dayKey(Date.now())));S.checkins.push(ciOut(r.checkin));
     log(old?'updated a daily check-in':'submitted a daily check-in');save();toast(`Thanks! Your report (${ZONES[ciLevel(x)].name}) is now on the risk map`);render()},
-  alert:f=>{const type=f.type.value,shown=+f.thr.value;if(type==='air'&&!(shown>=10&&shown<=500))return toast('Threshold must be between 10 and 500');
+  alert:async f=>{const type=f.type.value,shown=+f.thr.value;if(type==='air'&&!(shown>=10&&shown<=500))return toast('Threshold must be between 10 and 500');
     const thr=type==='flood'?+f.flv.value:U(shown);
-    S.alerts.push({id:nid(),uid:me().id,type,loc:f.loc.value,thr,mode:f.mode.value,active:true});log('created an alert');save();toast('Alert added');checkAlerts(me().id);render()},
+    let al;try{al=await api('alertCreate',{type,loc:f.loc.value,thr,mode:f.mode.value})}catch(e){return toast(e.message)}
+    S.alerts.push(al);log('created an alert');save();toast('Alert added');checkAlerts(me().id);render()},
   retrain:f=>{const days=+f.days.value,btn=$('#retrainBtn');btn.disabled=true;btn.textContent='Training on '+(days*24*CITIES.length).toLocaleString()+' hourly records…';
     setTimeout(()=>{const m=trainModel(days),v=Math.max(...S.models.map(x=>x.version))+1;S.models.forEach(x=>x.active=false);
       S.models.push({version:v,days,trainedAt:Date.now(),by:me().name,active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest,hz:m.hz});
-      MODEL=m;FC={};log(`retrained model (v${v}, ${days}-day window)`);save();toast(`Model v${v} trained · MAE ${m.mae.toFixed(2)} µg/m³ · R² ${m.r2.toFixed(3)}`);render()},900)},
+      MODEL=m;FC={};log(`retrained model (v${v}, ${days}-day window)`);dbw('modelSave',{model:{version:v,days,w:m.w,mae:m.mae,rmse:m.rmse,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest,hz:m.hz}});save();toast(`Model v${v} trained · MAE ${m.mae.toFixed(2)} µg/m³ · R² ${m.r2.toFixed(3)}`);render()},900)},
   rules:f=>{const errs=[];const nr=S.rules.map(r=>{const g=+f['go'+r.id].value,c=+f['ca'+r.id].value;if(!(g>=0&&c<=500&&g<c))errs.push(`${r.group} / ${r.int}: go limit must be below caution limit (0–500).`);return{...r,go:g,caution:c,advice:f['ad'+r.id].value.trim()||r.advice}});
     const ft=[1,2,3].map(i=>+f['ft'+i].value);if(!(ft[0]>0&&ft[0]<ft[1]&&ft[1]<ft[2]&&ft[2]<=100))errs.push('Flood levels must start at increasing scores between 1 and 100.');
     if(errs.length){$('#ruleErr').textContent=errs.join(' ');return}
-    S.floodT=ft;S.rules=nr;ACTS.forEach(a=>{const s=f['in_'+a.id];if(s)S.actInt[a.id]=s.value});log('updated recommendation rules and flood levels');save();toast('Saved. Advice, alerts and the map update immediately.');render()}
+    S.floodT=ft;S.rules=nr;ACTS.forEach(a=>{const s=f['in_'+a.id];if(s)S.actInt[a.id]=s.value});log('updated recommendation rules and flood levels');dbw('rules',{rules:nr,floodT:ft,actInt:S.actInt});save();toast('Saved. Advice, alerts and the map update immediately.');render()}
 };
 document.addEventListener('focusin',e=>{if(e.target.matches?.('[data-inp=psearch]'))loadPlaces()});
 document.addEventListener('click',e=>{if(!e.target.closest('.psearch'))document.querySelectorAll('.sugg').forEach(u=>u.hidden=true);const b=e.target.closest('[data-act]');if(!b)return;e.preventDefault();A[b.dataset.act]?.(b)});
@@ -1301,7 +1346,7 @@ document.addEventListener('submit',e=>{const f=e.target.closest('form[data-form]
 document.addEventListener('keydown',e=>{const ps=e.target.closest?.('[data-inp=psearch]');if(ps){const ul=ps.parentNode.querySelector('.sugg'),bs=[...ul.querySelectorAll('button')];if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!bs.length)return;SUGG_I=(SUGG_I+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length;bs.forEach((b,i)=>b.classList.toggle('on',i===SUGG_I));bs[SUGG_I].scrollIntoView({block:'nearest'})}else if(e.key==='Enter'){e.preventDefault();const r=SUGG[SUGG_I<0?0:SUGG_I];if(r){ul.hidden=true;pickPlace(r)}}else if(e.key==='Escape'){ul.hidden=true}return}if(e.key==='Escape'&&!$('#modal').hidden)closeModal();if((e.key==='Enter'||e.key===' ')&&e.target.matches('[tabindex][data-act]')){e.preventDefault();A[e.target.dataset.act]?.(e.target)}});
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal()});
 window.addEventListener('hashchange',render);
-(async()=>{try{await loadData();bootModel();render();checkGeo()}catch(e){$('#app').innerHTML=`<div style="padding:40px;max-width:640px"><h2>Couldn’t load the air-quality data</h2><p>${esc(e.message)}</p><p class="muted">The page needs its data.json file. Open it from its published link, or serve the folder over http.</p></div>`;console.error(e)}})();
+(async()=>{try{await loadData();await syncDB();bootModel();render();checkGeo()}catch(e){$('#app').innerHTML=`<div style="padding:40px;max-width:640px"><h2>Couldn’t load the air-quality data</h2><p>${esc(e.message)}</p><p class="muted">The page needs its data.json file. Open it from its published link, or serve the folder over http.</p></div>`;console.error(e)}})();
 }
 </script>
 </body>
