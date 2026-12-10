@@ -41,8 +41,6 @@ CITIES = [
     ("kc", 1.553, 110.359),
 ]
 
-# Hourly window for cities: 31 days of history (model training + trends)
-# plus 4 days of CAMS forecast. Districts: 3 days back, 3 days ahead.
 CITY_PAST, CITY_FUT = 31, 4
 DIST_PAST, DIST_FUT = 3, 3
 RIVER_CITY_PAST, RIVER_DIST_PAST, RIVER_FUT = 30, 3, 7
@@ -56,10 +54,9 @@ def get(url, params, tries=6, wait429=65):
             with urllib.request.urlopen(f"{url}?{q}", timeout=60) as r:
                 j = json.load(r)
             return j if isinstance(j, list) else [j]
-        except Exception as e:  # network error or HTTP 429/5xx
+        except Exception as e:
             if i == tries - 1:
                 raise
-            # 429 means the per-minute quota is used up; wait for it to reset.
             wait = wait429 if getattr(e, "code", None) == 429 else 5 * (i + 1)
             print(f"  retry {i + 1} in {wait}s after error: {e}", file=sys.stderr)
             time.sleep(wait)
@@ -139,9 +136,7 @@ def update_districts(path="districts.json"):
         d["t0"] = x["time"][0]
         for k in ("pm", "hum", "wind", "rain"):
             d[k] = x[k]
-    # River flow only where the matching GloFAS cell is known (see
-    # --calibrate-districts); others keep their stored values, because another
-    # cell's flow compared with these percentiles would give a wrong flood score.
+    # Only calibrated river cells; another cell's flow would not match the stored percentiles.
     rv = [d for d in ds if "lat" in d["river"]]
     for d, (dates, q) in zip(rv, river([(d["river"]["lat"], d["river"]["lng"]) for d in rv], RIVER_DIST_PAST) if rv else []):
         d["river"]["dates"], d["river"]["q"] = dates, q

@@ -1,9 +1,6 @@
 name: Update data
 
-# The page fetches live data from Open-Meteo in the browser. data.json and
-# districts.json are the fallback it uses if that fails (offline demo,
-# Open-Meteo down). This refreshes the fallback once a week so it never gets
-# far out of date, without adding a 1 MB commit to the history every few hours.
+# Weekly refresh of the fallback data used when the live fetch fails.
 on:
   schedule:
     - cron: "17 3 * * 1"  # Mondays 03:17 UTC

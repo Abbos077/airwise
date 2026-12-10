@@ -1,15 +1,5 @@
 -- AirWise database schema (PostgreSQL 15+; on Supabase run supabase.sql, which adds row level security)
 --
--- Five areas:
---   A. Users and personalisation   app_user, health_profile, health_condition, profile_condition,
---                                  activity, profile_activity, saved_location
---   B. Geography                   river_cell, district, location, place
---   C. Environmental data          data_source, air_quality_reading, weather_reading,
---                                  river_discharge, flood_risk
---   D. Forecasting                 prediction_model, model_horizon_score, prediction
---   E. Alerts, advice, community   alert, notification, recommendation_rule, recommendation,
---                                  feedback, check_in, audit_log, system_setting
---
 -- Conventions
 --   * Pollutant concentrations are stored in µg/m³ as delivered by CAMS. Index values
 --     (Malaysia API, US AQI) are derived from PM2.5 when shown and are not stored.
@@ -48,9 +38,7 @@ CREATE TABLE activity (
 -- ============ B. Geography ============
 
 -- A GloFAS river grid cell (about 5 km) and its long-term daily discharge percentiles.
--- The flood score compares today's discharge with these.
--- latitude/longitude stay null until scripts/update_data.py --calibrate-districts has found
--- which cell the stored percentiles belong to; uncalibrated cells get no new discharge rows.
+-- latitude/longitude stay null until the cell is calibrated (update_data.py --calibrate-districts).
 CREATE TABLE river_cell (
     cell_id      serial        PRIMARY KEY,
     latitude     numeric(7,4),
@@ -100,8 +88,6 @@ CREATE TABLE place (
     population   integer      NOT NULL DEFAULT 0 CHECK (population >= 0)
 );
 CREATE INDEX place_name_idx ON place (lower(name));
-
--- ============ A. Users and personalisation (continued) ============
 
 CREATE TABLE health_profile (
     profile_id        serial       PRIMARY KEY,
@@ -326,7 +312,7 @@ CREATE TABLE check_in (
     breathing     smallint    NOT NULL CHECK (breathing BETWEEN 0 AND 2),  -- fine / some / bad
     danger_level  smallint    NOT NULL CHECK (danger_level BETWEEN 0 AND 3),
     is_sample     boolean     NOT NULL DEFAULT false,
-    is_hidden     boolean     NOT NULL DEFAULT false,  -- hidden by an admin
+    is_hidden     boolean     NOT NULL DEFAULT false,
     created_at    timestamptz NOT NULL DEFAULT now(),
     CHECK (is_sample OR user_id IS NOT NULL)
 );
@@ -376,7 +362,6 @@ LANGUAGE sql IMMUTABLE STRICT SET search_path = '' AS $$
 $$;
 
 -- Latest measured (not forecast) air quality per city, as on the dashboard.
--- security_invoker: the view uses the caller's permissions, so row level security still applies.
 CREATE VIEW current_air WITH (security_invoker = true) AS
 SELECT DISTINCT ON (r.location_id)
        r.location_id, l.name, r.observed_at, r.pm25,
