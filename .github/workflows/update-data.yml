@@ -1,0 +1,40 @@
+name: Update data
+
+# The page fetches live data from Open-Meteo in the browser. data.json and
+# districts.json are the fallback it uses if that fails (offline demo,
+# Open-Meteo down). This refreshes the fallback once a week so it never gets
+# far out of date, without adding a 1 MB commit to the history every few hours.
+on:
+  schedule:
+    - cron: "17 3 * * 1"  # Mondays 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch fresh data
+        run: python scripts/update_data.py
+      - name: Commit if anything changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data.json districts.json
+          if git diff --cached --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Update data $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git push
+          fi
