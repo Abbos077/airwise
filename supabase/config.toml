@@ -1,0 +1,4 @@
+# The website calls this function without a Supabase key; it checks its own
+# session token instead (see functions/api/handler.js).
+[functions.api]
+verify_jwt = false
