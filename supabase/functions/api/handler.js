@@ -316,17 +316,19 @@ export function makeHandler(sql, secret, { allowOrigin = "*" } = {}) {
       return {};
     },
 
-    async modelSave({ model: m }, u) {
+    async modelSave({ model: m, active = true }, u) {
       await sql.begin(async (tx) => {
-        await tx`UPDATE prediction_model SET is_active = false WHERE is_active`;
-        const [row] = await tx`INSERT INTO prediction_model (version, window_days, trained_by, weights, mae_ugm3, rmse_ugm3, r2, n_train, n_test, is_active)
-          VALUES (${m.version}, ${m.days}, ${u.user_id}, ${tx.json(m.w)}, ${m.mae}, ${m.rmse}, ${m.r2}, ${m.nTrain}, ${m.nTest}, true)
-          ON CONFLICT (version) DO UPDATE SET is_active = true RETURNING model_id`;
+        if (active) await tx`UPDATE prediction_model SET is_active = false WHERE is_active`;
+        const [row] = await tx`INSERT INTO prediction_model (version, window_days, trained_at, trained_by, weights, mae_ugm3, rmse_ugm3, r2, n_train, n_test, is_active)
+          VALUES (${m.version}, ${m.days}, ${new Date(m.trainedAt || Date.now())}, ${m.system ? null : u.user_id}, ${tx.json(m.w)},
+                  ${m.mae}, ${m.rmse}, ${m.r2 ?? null}, ${m.nTrain}, ${m.nTest}, ${!!active})
+          ON CONFLICT (version) DO UPDATE SET is_active = excluded.is_active RETURNING model_id`;
         for (const [h, s] of Object.entries(m.hz || {})) {
+          if (!s || !s.n) continue;
           await tx`INSERT INTO model_horizon_score VALUES (${row.model_id}, ${+h}, ${s.n}, ${s.model}, ${s.persist}, ${s.daily})
                    ON CONFLICT (model_id, lead_hours) DO NOTHING`;
         }
-        await tx`INSERT INTO audit_log (user_id, action) VALUES (${u.user_id}, ${`retrained model (v${m.version}, ${m.days}-day window)`})`;
+        if (!m.system) await tx`INSERT INTO audit_log (user_id, action) VALUES (${u.user_id}, ${`retrained model (v${m.version}, ${m.days}-day window)`})`;
       });
       return {};
     },

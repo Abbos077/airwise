@@ -465,12 +465,19 @@ async function api(op,body={}){
   return j;
 }
 const dbw=(op,body)=>S.token?api(op,body).catch(e=>toast(e.message)):Promise.resolve();
+async function saveModels(){
+  for(const m of S.models.filter(x=>!x.saved).sort((a,b)=>a.version-b.version)){
+    try{await api('modelSave',{active:m.active,model:{version:m.version,days:m.days,trainedAt:m.trainedAt,system:m.by==='System',w:m.w,mae:m.mae,rmse:m.rmse,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest,hz:m.hz}});m.saved=true}
+    catch(e){toast('Model v'+m.version+' was not saved: '+e.message);return}
+  }
+  save();
+}
 const jitter=id=>{const x=Math.sin(id*12.9898)*43758.5453;return x-Math.floor(x)};
 const ciOut=c=>({...c,dx:jitter(c.id)*2-1,dy:jitter(c.id+7)*2-1});
 function applyPublic(p){
   S.rules=p.rules;S.actInt=p.actInt;S.floodT=p.floodT;S.fcSource=p.fcSource;
   S.checkins=p.checkins.map(ciOut);S.sources=p.sources.map(x=>({...x,last:x.last??0}));
-  if(p.models.length)S.models=p.models.map(m=>({...(S.models.find(x=>x.version===m.version)||{}),...m}));
+  if(p.models.length)S.models=p.models.map(m=>({...(S.models.find(x=>x.version===m.version)||{}),...m,saved:true}));
   FC={};
 }
 function applyState(st){
@@ -1275,7 +1282,7 @@ const A={
   rephide:b=>{const id=b.dataset.v,h=S.hidden=S.hidden||[];const i=h.indexOf(id);if(i>=0){h.splice(i,1);log('restored a community report')}else{h.push(id);log('hid a community report')}if(!id.startsWith('s-'))dbw('reportHide',{id:+id,hidden:i<0});save();render()},
   sync:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);log('refreshed '+s.name);save();try{localStorage.removeItem(LIVE_KEY)}catch(e){}toast('Reloading live data…');dbw('sourceSync',{id:s.id}).finally(()=>setTimeout(()=>location.reload(),300))},
   srctog:b=>{const s=S.sources.find(x=>x.id==b.dataset.v);s.active=!s.active;log((s.active?'activated ':'paused ')+s.name);dbw('sourceToggle',{id:s.id});save();render()},
-  activate:b=>{const m=S.models.find(x=>x.version==b.dataset.v);S.models.forEach(x=>x.active=false);m.active=true;MODEL={w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,days:m.days,nTrain:m.nTrain,nTest:m.nTest,...evalHorizons(m.w,splitOf(m.days).split)};FC={};log('activated model v'+m.version);dbw('modelActivate',{version:m.version});save();toast('Model v'+m.version+' is now active');render()},
+  activate:b=>{const m=S.models.find(x=>x.version==b.dataset.v);S.models.forEach(x=>x.active=false);m.active=true;MODEL={w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,days:m.days,nTrain:m.nTrain,nTest:m.nTest,...evalHorizons(m.w,splitOf(m.days).split)};FC={};log('activated model v'+m.version);(m.saved?dbw('modelActivate',{version:m.version}):saveModels());save();toast('Model v'+m.version+' is now active');render()},
   utog:b=>{const u=S.users.find(x=>x.id==b.dataset.v);u.status=u.status==='active'?'inactive':'active';log((u.status==='active'?'reactivated ':'deactivated ')+u.name);dbw('userUpdate',{id:u.id,status:u.status});save();render()},
   reset:()=>{modal(`<h3>Clear this browser’s data?</h3><p class="muted" style="margin:0">Signs you out and clears settings saved in this browser. Data in the database is not changed.</p><div class="row"><button class="btn danger" data-act="reset2">Reset</button><button class="btn ghost" data-act="mclose">Cancel</button></div>`)},
   reset2:()=>{try{localStorage.removeItem(KEY)}catch(e){}location.hash='';location.reload()}
@@ -1332,7 +1339,7 @@ const FORMS={
   retrain:f=>{const days=+f.days.value,btn=$('#retrainBtn');btn.disabled=true;btn.textContent='Training on '+(days*24*CITIES.length).toLocaleString()+' hourly records…';
     setTimeout(()=>{const m=trainModel(days),v=Math.max(...S.models.map(x=>x.version))+1;S.models.forEach(x=>x.active=false);
       S.models.push({version:v,days,trainedAt:Date.now(),by:me().name,active:true,w:m.w,mae:m.mae,rmse:m.rmse,maeAqi:m.maeAqi,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest,hz:m.hz});
-      MODEL=m;FC={};log(`retrained model (v${v}, ${days}-day window)`);dbw('modelSave',{model:{version:v,days,w:m.w,mae:m.mae,rmse:m.rmse,r2:m.r2,nTrain:m.nTrain,nTest:m.nTest,hz:m.hz}});save();toast(`Model v${v} trained · MAE ${m.mae.toFixed(2)} µg/m³ · R² ${m.r2.toFixed(3)}`);render()},900)},
+      MODEL=m;FC={};log(`retrained model (v${v}, ${days}-day window)`);saveModels();save();toast(`Model v${v} trained · MAE ${m.mae.toFixed(2)} µg/m³ · R² ${m.r2.toFixed(3)}`);render()},900)},
   rules:f=>{const errs=[];const nr=S.rules.map(r=>{const g=+f['go'+r.id].value,c=+f['ca'+r.id].value;if(!(g>=0&&c<=500&&g<c))errs.push(`${r.group} / ${r.int}: go limit must be below caution limit (0–500).`);return{...r,go:g,caution:c,advice:f['ad'+r.id].value.trim()||r.advice}});
     const ft=[1,2,3].map(i=>+f['ft'+i].value);if(!(ft[0]>0&&ft[0]<ft[1]&&ft[1]<ft[2]&&ft[2]<=100))errs.push('Flood levels must start at increasing scores between 1 and 100.');
     if(errs.length){$('#ruleErr').textContent=errs.join(' ');return}
